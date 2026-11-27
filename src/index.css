@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --ddb-bg: #f4f1ea;
+    --ddb-surface: #ffffff;
+    --ddb-surface-2: #f9f7f2;
+    --ddb-border: #d8d1c5;
+    --ddb-border-strong: #b8ae9e;
+    --ddb-text: #1c1917;
+    --ddb-text-muted: #57534e;
+    --ddb-red: #c53131;
+    --ddb-red-dark: #9e2222;
+    --ddb-gold: #c99738;
+    --ddb-accent-bg: #fef2f2;
+    --ddb-header-bg: #12181c;
+    --ddb-header-text: #f8fafc;
+  }
+
+  .theme-dark {
+    --ddb-bg: #0f1419;
+    --ddb-surface: #182028;
+    --ddb-surface-2: #1e2833;
+    --ddb-border: #2c3846;
+    --ddb-border-strong: #3d4f63;
+    --ddb-text: #f1f5f9;
+    --ddb-text-muted: #94a3b8;
+    --ddb-red: #e04444;
+    --ddb-red-dark: #b92b2b;
+    --ddb-gold: #e0b052;
+    --ddb-accent-bg: #2d1619;
+    --ddb-header-bg: #090d11;
+    --ddb-header-text: #f8fafc;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--ddb-bg);
+    color: var(--ddb-text);
+  }
+
+  .font-display {
+    font-family: 'Cinzel', Georgia, serif;
+  }
+}
+
+/* Custom slim scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--ddb-border-strong);
+  border-radius: 999px;
+}
+
+/* 3D Dice canvas overlay */
+#dice-box-canvas-container {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 90;
+}
+#dice-box-canvas-container canvas {
+  width: 100% !important;
+  height: 100% !important;
+}

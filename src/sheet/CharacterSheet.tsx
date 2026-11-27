@@ -1,0 +1,2015 @@
+import React, { useMemo, useState } from 'react';
+import { v4 as uuidv4 } from 'uuid';
+import {
+  ABILITIES,
+  SKILLS,
+  STANDARD_CONDITIONS,
+  type CharacterSheetData,
+  type ConditionName,
+  type ProficiencyLevel,
+  type SkillKey
+} from '../types/character';
+import type { CompendiumCatalog } from '../types/compendium';
+import type { DiceRollRequest } from '../types/dice';
+import { computeCharacter, formatSigned } from '../engine/characterCalculator';
+import { exportToMistWalkerJson } from '../engine/characterFactory';
+import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
+import { RestModal } from './RestModal';
+import {
+  Backpack,
+  BookOpen,
+  Check,
+  Download,
+  Edit3,
+  Eye,
+  Flame,
+  Heart,
+  Info,
+  Moon,
+  Plus,
+  Search,
+  Share2,
+  Shield,
+  Skull,
+  Sparkles,
+  Swords,
+  Trash2,
+  Zap
+} from 'lucide-react';
+
+interface CharacterSheetProps {
+  character: CharacterSheetData;
+  catalog: CompendiumCatalog;
+  onChange: (updated: CharacterSheetData) => void;
+  onEditBuilder: () => void;
+  onRoll: (req: DiceRollRequest) => number;
+}
+
+type SheetTab = 'actions' | 'spells' | 'inventory' | 'features' | 'description' | 'notes' | 'extras';
+
+const NEXT_PROF: Record<ProficiencyLevel, ProficiencyLevel> = {
+  none: 'proficient',
+  proficient: 'expertise',
+  expertise: 'half',
+  half: 'none'
+};
+
+export const CharacterSheet: React.FC<CharacterSheetProps> = ({
+  character,
+  catalog,
+  onChange,
+  onEditBuilder,
+  onRoll
+}) => {
+  const computed = useMemo(() => computeCharacter(character), [character]);
+  const [activeTab, setActiveTab] = useState<SheetTab>('actions');
+  const [actionFilter, setActionFilter] = useState<'all' | 'attack' | 'limited'>('all');
+  const [restMode, setRestMode] = useState<'short' | 'long' | null>(null);
+  const [drawer, setDrawer] = useState<DrawerPayload | null>(null);
+  const [hpDelta, setHpDelta] = useState('');
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  // Inventory & Spell drawers
+  const [activeContainer, setActiveContainer] = useState<string>('all');
+  const [showAddItem, setShowAddItem] = useState(false);
+  const [itemSearch, setItemSearch] = useState('');
+  const [showAddSpell, setShowAddSpell] = useState(false);
+  const [spellSearch, setSpellSearch] = useState('');
+  const [showAddResource, setShowAddResource] = useState(false);
+  const [newResName, setNewResName] = useState('');
+  const [newResMax, setNewResMax] = useState(1);
+  const [newResReset, setNewResReset] = useState<'short' | 'long'>('short');
+  const [showAddExtra, setShowAddExtra] = useState(false);
+  const [newExtraName, setNewExtraName] = useState('');
+  const [newExtraCat, setNewExtraCat] = useState<'familiar' | 'wildshape' | 'mount' | 'companion' | 'sidekick'>('familiar');
+  const [showAddMod, setShowAddMod] = useState(false);
+  const [newModSource, setNewModSource] = useState('');
+  const [newModTarget, setNewModTarget] = useState<'ac' | 'initiative' | 'speed' | 'maxHp' | 'allSaves' | 'spellSaveDc' | 'spellAttack'>('ac');
+  const [newModValue, setNewModValue] = useState(1);
+
+  const applyHpChange = (direction: 'heal' | 'damage') => {
+    const amt = Math.max(0, parseInt(hpDelta, 10) || 0);
+    if (amt === 0) return;
+    if (direction === 'heal') {
+      onChange({
+        ...character,
+        hpCurrent: Math.min(computed.maxHp.total, character.hpCurrent + amt),
+        deathSaves: character.hpCurrent === 0 ? { successes: 0, failures: 0 } : character.deathSaves
+      });
+    } else {
+      let remaining = amt;
+      let nextTemp = character.hpTemp;
+      if (nextTemp > 0) {
+        const absorbed = Math.min(nextTemp, remaining);
+        nextTemp -= absorbed;
+        remaining -= absorbed;
+      }
+      const nextHp = Math.max(0, character.hpCurrent - remaining);
+      onChange({ ...character, hpCurrent: nextHp, hpTemp: nextTemp });
+    }
+    setHpDelta('');
+  };
+
+  const toggleCondition = (cond: ConditionName) => {
+    const exists = character.activeConditions.includes(cond);
+    onChange({
+      ...character,
+      activeConditions: exists
+        ? character.activeConditions.filter((c) => c !== cond)
+        : [...character.activeConditions, cond]
+    });
+  };
+
+  const cycleSkillProf = (sk: SkillKey) => {
+    const cur = computed.skills[sk].proficiency;
+    onChange({
+      ...character,
+      skillOverrides: {
+        ...character.skillOverrides,
+        [sk]: { ...character.skillOverrides[sk], proficiency: NEXT_PROF[cur] }
+      }
+    });
+  };
+
+  const handleCopyShareLink = () => {
+    const url = `${window.location.origin}/sheet/${character.id}`;
+    navigator.clipboard?.writeText(url);
+    setCopiedShare(true);
+    setTimeout(() => setCopiedShare(false), 2000);
+  };
+
+  const handleExportMistWalker = () => {
+    const payload = exportToMistWalkerJson(character);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${character.name.toLowerCase().replace(/\W+/g, '_')}_mistwalker.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Collect all unlocked features from classes, species, background, feats, custom
+  const allFeatures = useMemo(() => {
+    const list: { id: string; name: string; source: string; category: string; description: string }[] = [];
+    for (const c of character.classes) {
+      const def = catalog.classes.find(
+        (x) => x.id === c.classId || (x.name.toLowerCase() === c.className.toLowerCase() && x.edition === c.edition)
+      ) || catalog.classes.find((x) => x.name.toLowerCase() === c.className.toLowerCase());
+      if (def) {
+        for (const f of def.features.filter((ft) => ft.level <= c.level)) {
+          list.push({
+            id: `${c.id}-${f.name}-${f.level}`,
+            name: f.name,
+            source: `${c.className} (Lvl ${f.level})`,
+            category: 'Class',
+            description: f.description || f.snippet || ''
+          });
+        }
+        const sub = def.subclasses.find((s) => s.name === c.subclassName);
+        if (sub) {
+          for (const f of sub.features.filter((ft) => ft.level <= c.level)) {
+            list.push({
+              id: `${c.id}-sub-${f.name}`,
+              name: f.name,
+              source: `${sub.name} (Lvl ${f.level})`,
+              category: 'Subclass',
+              description: f.description || f.snippet || ''
+            });
+          }
+        }
+      }
+      for (const [lvl, asi] of Object.entries(c.asiChoices || {})) {
+        if (asi.type === 'feat' && asi.featName) {
+          const fDef = catalog.feats.find((f) => f.name === asi.featName);
+          list.push({
+            id: `${c.id}-feat-${lvl}`,
+            name: asi.featName,
+            source: `Feat (${c.className} Lvl ${lvl})`,
+            category: 'Feat',
+            description: fDef?.description || fDef?.snippet || ''
+          });
+        }
+      }
+    }
+    if (character.backgroundOriginFeatName) {
+      const fDef = catalog.feats.find((f) => f.name === character.backgroundOriginFeatName);
+      list.push({
+        id: 'bg-origin-feat',
+        name: character.backgroundOriginFeatName,
+        source: `Origin Feat (${character.backgroundName})`,
+        category: 'Feat',
+        description: fDef?.description || fDef?.snippet || ''
+      });
+    }
+    if (character.backgroundFeature) {
+      list.push({
+        id: 'bg-feat',
+        name: character.backgroundFeature.name,
+        source: character.backgroundName,
+        category: 'Background',
+        description: character.backgroundFeature.description
+      });
+    }
+    for (const t of character.speciesTraits) {
+      list.push({
+        id: t.id,
+        name: t.name,
+        source: character.speciesName,
+        category: 'Species',
+        description: t.description || t.snippet || ''
+      });
+    }
+    for (const f of character.customFeatures) {
+      list.push({
+        id: f.id,
+        name: f.name,
+        source: f.sourceName || 'Custom',
+        category: 'Custom',
+        description: f.description
+      });
+    }
+    return list;
+  }, [character, catalog]);
+
+  const castSpell = (sp: CharacterSheetData['spells'][number], slotLevel: number) => {
+    const nextSlots = { ...character.spellSlotsUsed };
+    let nextPact = character.pactSlotsUsed;
+    if (slotLevel > 0) {
+      const maxStd = computed.spellcasting.spellSlots[slotLevel] || 0;
+      const usedStd = nextSlots[slotLevel] || 0;
+      if (usedStd < maxStd) {
+        nextSlots[slotLevel] = usedStd + 1;
+      } else if (computed.spellcasting.pactSlots > nextPact && computed.spellcasting.pactSlotLevel >= slotLevel) {
+        nextPact += 1;
+      }
+    }
+    onChange({
+      ...character,
+      spellSlotsUsed: nextSlots,
+      pactSlotsUsed: nextPact,
+      concentratingOn: sp.concentration ? sp.name : character.concentratingOn
+    });
+    if (sp.isAttack) {
+      onRoll({
+        label: `${sp.name} (Spell Attack)`,
+        formula: `1d20${formatSigned(computed.spellcasting.spellAttackBonus)}`,
+        rollType: 'attack',
+        characterName: character.name
+      });
+    } else if (sp.damageDice) {
+      onRoll({
+        label: `${sp.name} (${sp.damageType || 'Effect'})`,
+        formula: sp.damageDice,
+        rollType: 'damage',
+        damageType: sp.damageType,
+        characterName: character.name
+      });
+    }
+  };
+
+  const filteredInventory = character.inventory.filter(
+    (it) => activeContainer === 'all' || it.containerId === activeContainer
+  );
+
+  return (
+    <div className="max-w-[1440px] mx-auto px-3 sm:px-5 py-4 pb-24 space-y-4">
+      {/* CHARACTER HEADER BANNER */}
+      <div
+        className="rounded-xl border p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm"
+        style={{ backgroundColor: 'var(--ddb-header-bg)', color: 'var(--ddb-header-text)', borderColor: 'var(--ddb-border)' }}
+      >
+        <div className="flex items-center gap-3.5">
+          {character.avatarUrl ? (
+            <img
+              src={character.avatarUrl}
+              alt={character.name}
+              className="w-14 h-14 rounded-xl object-cover border-2 border-[var(--ddb-gold)]"
+            />
+          ) : (
+            <div className="w-14 h-14 rounded-xl bg-[var(--ddb-red)] border-2 border-[var(--ddb-gold)] flex items-center justify-center font-display font-bold text-2xl text-white">
+              {character.name?.[0]?.toUpperCase() || '?'}
+            </div>
+          )}
+          <div>
+            <h1 className="text-xl sm:text-2xl font-display font-bold leading-tight">{character.name}</h1>
+            <div className="text-xs sm:text-sm text-slate-300 flex flex-wrap items-center gap-x-2">
+              <span>{character.speciesName}</span>
+              <span>•</span>
+              <span className="font-semibold text-amber-300">{computed.classSummary}</span>
+              <span>•</span>
+              <span>Level {computed.totalLevel}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={onEditBuilder}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold uppercase cursor-pointer"
+          >
+            <Edit3 className="w-3.5 h-3.5" /> Builder / Level Up
+          </button>
+          <button
+            onClick={() => setRestMode('short')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-xs font-bold uppercase cursor-pointer"
+          >
+            <Flame className="w-3.5 h-3.5" /> Short Rest
+          </button>
+          <button
+            onClick={() => setRestMode('long')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-bold uppercase cursor-pointer"
+          >
+            <Moon className="w-3.5 h-3.5" /> Long Rest
+          </button>
+          <button
+            onClick={handleCopyShareLink}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold uppercase cursor-pointer"
+            title="Copy shareable character link"
+          >
+            {copiedShare ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+            {copiedShare ? 'Link Copied' : 'Share'}
+          </button>
+          <button
+            onClick={handleExportMistWalker}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs font-bold uppercase cursor-pointer"
+            title="Export MistWalker-compatible JSON"
+          >
+            <Download className="w-3.5 h-3.5" /> MistWalker JSON
+          </button>
+        </div>
+      </div>
+
+      {/* TOP STRIP: 6 ABILITIES + PB + SPEED + INSPIRATION + INIT + AC + HP */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
+        {/* 6 Ability Score Boxes */}
+        <div className="xl:col-span-5 grid grid-cols-3 sm:grid-cols-6 gap-2">
+          {ABILITIES.map((ab) => {
+            const c = computed.abilities[ab.key];
+            return (
+              <div
+                key={ab.key}
+                className="relative rounded-xl border-2 p-2 flex flex-col items-center justify-between text-center shadow-sm hover:border-[var(--ddb-red)] transition"
+                style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+              >
+                <button
+                  onClick={() =>
+                    setDrawer({
+                      title: `${ab.label} (${c.total})`,
+                      subtitle: `Modifier: ${formatSigned(c.modifier)}`,
+                      breakdown: c.breakdown,
+                      totalLabel: `${ab.label} Score`,
+                      totalValue: c.total,
+                      overrideValue: character.abilityOverrides?.[ab.key] ?? null,
+                      onOverrideChange: (val) =>
+                        onChange({
+                          ...character,
+                          abilityOverrides: { ...character.abilityOverrides, [ab.key]: val }
+                        })
+                    })
+                  }
+                  className="absolute top-1 right-1 text-[var(--ddb-text-muted)] hover:text-[var(--ddb-red)] cursor-pointer"
+                  title="Inspect / Override"
+                >
+                  <Info className="w-3 h-3" />
+                </button>
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ddb-red)]">
+                  {ab.short}
+                </div>
+                <button
+                  onClick={() =>
+                    onRoll({
+                      label: `${ab.label} Check`,
+                      formula: `1d20${formatSigned(c.modifier)}`,
+                      rollType: 'check',
+                      characterName: character.name
+                    })
+                  }
+                  className="my-1 px-2.5 py-0.5 rounded-lg border font-extrabold text-xl hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
+                  style={{ borderColor: 'var(--ddb-border)' }}
+                  title={`Roll ${ab.label} check`}
+                >
+                  {formatSigned(c.modifier)}
+                </button>
+                <div className="text-xs font-bold px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10">
+                  {c.total}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Combat Vitals Strip */}
+        <div className="xl:col-span-7 grid grid-cols-2 sm:grid-cols-6 gap-2">
+          {/* Proficiency Bonus */}
+          <div
+            className="rounded-xl border p-2 flex flex-col items-center justify-center text-center"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          >
+            <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Proficiency</span>
+            <span className="text-2xl font-extrabold text-[var(--ddb-red)]">+{computed.proficiencyBonus}</span>
+            <span className="text-[10px] text-[var(--ddb-text-muted)]">Bonus</span>
+          </div>
+
+          {/* Walking Speed */}
+          <button
+            onClick={() =>
+              setDrawer({
+                title: 'Walking Speed',
+                breakdown: computed.speed.breakdown,
+                totalValue: `${computed.speed.total} ft.`,
+                overrideValue: character.speedOverride ?? null,
+                onOverrideChange: (val) => onChange({ ...character, speedOverride: val })
+              })
+            }
+            className="rounded-xl border p-2 flex flex-col items-center justify-center text-center hover:border-[var(--ddb-red)] cursor-pointer"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          >
+            <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Walking</span>
+            <span className="text-2xl font-extrabold">{computed.speed.total}<span className="text-xs font-semibold">ft</span></span>
+            <span className="text-[10px] text-[var(--ddb-text-muted)]">Speed</span>
+          </button>
+
+          {/* Initiative */}
+          <div
+            className="rounded-xl border p-2 flex flex-col items-center justify-center text-center relative"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          >
+            <button
+              onClick={() =>
+                setDrawer({
+                  title: 'Initiative',
+                  breakdown: computed.initiative.breakdown,
+                  totalValue: formatSigned(computed.initiative.total),
+                  overrideValue: character.initiativeOverride ?? null,
+                  onOverrideChange: (val) => onChange({ ...character, initiativeOverride: val })
+                })
+              }
+              className="absolute top-1 right-1 text-[var(--ddb-text-muted)] hover:text-[var(--ddb-red)] cursor-pointer"
+            >
+              <Info className="w-3 h-3" />
+            </button>
+            <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Initiative</span>
+            <button
+              onClick={() =>
+                onRoll({
+                  label: 'Initiative',
+                  formula: `1d20${formatSigned(computed.initiative.total)}`,
+                  rollType: 'initiative',
+                  characterName: character.name
+                })
+              }
+              className="mt-0.5 px-3 py-0.5 rounded-lg border font-extrabold text-xl hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
+              style={{ borderColor: 'var(--ddb-border)' }}
+            >
+              {formatSigned(computed.initiative.total)}
+            </button>
+            <button
+              onClick={() => onChange({ ...character, heroicInspiration: !character.heroicInspiration })}
+              className={`mt-1 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded cursor-pointer ${
+                character.heroicInspiration ? 'bg-amber-500 text-white' : 'bg-black/5 dark:bg-white/10 text-[var(--ddb-text-muted)]'
+              }`}
+            >
+              {character.heroicInspiration ? '★ Inspired' : '☆ Insp.'}
+            </button>
+          </div>
+
+          {/* Armor Class */}
+          <button
+            onClick={() =>
+              setDrawer({
+                title: 'Armor Class',
+                subtitle: computed.ac.formulaLabel,
+                breakdown: computed.ac.breakdown,
+                totalValue: computed.ac.total,
+                overrideValue: character.acOverride ?? null,
+                onOverrideChange: (val) => onChange({ ...character, acOverride: val })
+              })
+            }
+            className="rounded-xl border-2 p-2 flex flex-col items-center justify-center text-center hover:border-[var(--ddb-red)] cursor-pointer"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-gold)' }}
+          >
+            <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] flex items-center gap-1">
+              <Shield className="w-3 h-3 text-[var(--ddb-gold)]" /> Armor
+            </span>
+            <span className="text-2xl font-extrabold">{computed.ac.total}</span>
+            <span className="text-[10px] text-[var(--ddb-text-muted)] truncate max-w-full">
+              {computed.ac.formulaLabel}
+            </span>
+          </button>
+
+          {/* Hit Points Widget (spans 2 cols) */}
+          <div
+            className="col-span-2 rounded-xl border p-2.5 flex flex-col justify-between gap-1.5"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          >
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() =>
+                  setDrawer({
+                    title: 'Hit Points Breakdown',
+                    breakdown: computed.maxHp.breakdown,
+                    totalValue: computed.maxHp.total,
+                    overrideValue: character.hpMaxOverride ?? null,
+                    onOverrideChange: (val) => onChange({ ...character, hpMaxOverride: val })
+                  })
+                }
+                className="text-[10px] font-bold uppercase text-[var(--ddb-red)] flex items-center gap-1 hover:underline cursor-pointer"
+              >
+                <Heart className="w-3 h-3" /> Hit Points
+              </button>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-extrabold text-lg">
+                  {character.hpCurrent} <span className="text-xs text-[var(--ddb-text-muted)]">/ {computed.maxHp.total}</span>
+                </span>
+                <label className="flex items-center gap-1 text-[10px] font-bold text-sky-500">
+                  TMP
+                  <input
+                    type="number"
+                    min={0}
+                    value={character.hpTemp}
+                    onChange={(e) => onChange({ ...character, hpTemp: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                    className="w-10 px-1 py-0.5 rounded border text-center text-xs font-bold bg-transparent"
+                    style={{ borderColor: 'var(--ddb-border)' }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => applyHpChange('heal')}
+                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase cursor-pointer"
+              >
+                Heal
+              </button>
+              <input
+                type="number"
+                min={0}
+                value={hpDelta}
+                onChange={(e) => setHpDelta(e.target.value)}
+                placeholder="Amt"
+                className="flex-1 min-w-0 px-2 py-1 rounded border text-center text-xs font-bold bg-transparent"
+                style={{ borderColor: 'var(--ddb-border)' }}
+              />
+              <button
+                onClick={() => applyHpChange('damage')}
+                className="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-[10px] font-bold uppercase cursor-pointer"
+              >
+                Dmg
+              </button>
+            </div>
+
+            {character.hpCurrent === 0 && (
+              <div className="flex items-center justify-between pt-1 border-t text-[10px]" style={{ borderColor: 'var(--ddb-border)' }}>
+                <span className="font-bold text-red-500 flex items-center gap-1">
+                  <Skull className="w-3 h-3" /> Death Saves
+                </span>
+                <button
+                  onClick={() => {
+                    const roll = onRoll({
+                      label: 'Death Saving Throw',
+                      formula: '1d20',
+                      rollType: 'deathSave',
+                      characterName: character.name
+                    });
+                    if (roll === 20) {
+                      onChange({ ...character, hpCurrent: 1, deathSaves: { successes: 0, failures: 0 } });
+                    } else if (roll >= 10) {
+                      onChange({
+                        ...character,
+                        deathSaves: { ...character.deathSaves, successes: Math.min(3, character.deathSaves.successes + 1) }
+                      });
+                    } else {
+                      const add = roll === 1 ? 2 : 1;
+                      onChange({
+                        ...character,
+                        deathSaves: { ...character.deathSaves, failures: Math.min(3, character.deathSaves.failures + add) }
+                      });
+                    }
+                  }}
+                  className="px-1.5 py-0.5 rounded bg-red-600 text-white font-bold uppercase cursor-pointer"
+                >
+                  Roll ({character.deathSaves.successes}✓ / {character.deathSaves.failures}✕)
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* CONDITIONS & CONCENTRATION BAR */}
+      <div
+        className="rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+        style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mr-1">Conditions:</span>
+          {STANDARD_CONDITIONS.map((cond) => {
+            const active = character.activeConditions.includes(cond);
+            return (
+              <button
+                key={cond}
+                onClick={() => toggleCondition(cond)}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                  active
+                    ? 'bg-red-600 text-white'
+                    : 'bg-black/5 dark:bg-white/5 text-[var(--ddb-text-muted)] hover:text-[var(--ddb-text)]'
+                }`}
+              >
+                {cond}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-3">
+          {character.concentratingOn && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-600 text-white text-[11px] font-bold">
+              <Zap className="w-3 h-3" /> Concentrating: {character.concentratingOn}
+              <button
+                onClick={() => onChange({ ...character, concentratingOn: null })}
+                className="ml-1 hover:opacity-75 cursor-pointer"
+              >
+                ×
+              </button>
+            </span>
+          )}
+          <label className="flex items-center gap-1.5 text-[11px] font-bold">
+            Exhaustion:
+            <select
+              value={character.exhaustion}
+              onChange={(e) => onChange({ ...character, exhaustion: parseInt(e.target.value, 10) })}
+              className="px-1.5 py-0.5 rounded border text-xs font-bold"
+              style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+            >
+              {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      {/* MAIN 3-COLUMN D&D BEYOND SHEET */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* LEFT COLUMN: SAVING THROWS + SENSES + PROFICIENCIES */}
+        <div className="lg:col-span-3 space-y-4">
+          {/* Saving Throws */}
+          <div
+            className="rounded-xl border p-3.5 space-y-2"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          >
+            <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">Saving Throws</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {ABILITIES.map((ab) => {
+                const sv = computed.saves[ab.key];
+                return (
+                  <div
+                    key={ab.key}
+                    className="flex items-center justify-between px-2 py-1.5 rounded-lg border text-xs"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <button
+                      onClick={() =>
+                        onChange({
+                          ...character,
+                          saveOverrides: {
+                            ...character.saveOverrides,
+                            [ab.key]: { ...character.saveOverrides[ab.key], proficient: !sv.proficient }
+                          }
+                        })
+                      }
+                      className="flex items-center gap-1.5 cursor-pointer"
+                      title="Toggle Save Proficiency"
+                    >
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full border ${
+                          sv.proficient ? 'bg-[var(--ddb-red)] border-[var(--ddb-red)]' : 'border-[var(--ddb-border-strong)]'
+                        }`}
+                      />
+                      <span className="font-bold">{ab.short}</span>
+                    </button>
+                    <button
+                      onClick={() =>
+                        onRoll({
+                          label: `${ab.label} Saving Throw`,
+                          formula: `1d20${formatSigned(sv.total)}`,
+                          rollType: 'save',
+                          characterName: character.name
+                        })
+                      }
+                      className="font-extrabold font-mono px-1.5 py-0.5 rounded hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
+                    >
+                      {formatSigned(sv.total)}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Senses */}
+          <div
+            className="rounded-xl border p-3.5 space-y-2"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          >
+            <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)] flex items-center gap-1">
+              <Eye className="w-3.5 h-3.5" /> Senses
+            </div>
+            {[
+              ['Passive WIS (Perception)', computed.passives.perception],
+              ['Passive INT (Investigation)', computed.passives.investigation],
+              ['Passive WIS (Insight)', computed.passives.insight]
+            ].map(([label, val]) => (
+              <div key={label as string} className="flex items-center justify-between text-xs py-1 border-b last:border-0" style={{ borderColor: 'var(--ddb-border)' }}>
+                <span className="font-medium">{label}</span>
+                <span className="font-extrabold text-sm">{val}</span>
+              </div>
+            ))}
+            {character.speciesDarkvision > 0 && (
+              <div className="text-xs font-semibold text-amber-600 dark:text-amber-400 pt-1">
+                Darkvision {character.speciesDarkvision} ft.
+              </div>
+            )}
+          </div>
+
+          {/* Proficiencies & Languages */}
+          <div
+            className="rounded-xl border p-3.5 space-y-2.5 text-xs"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          >
+            <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">
+              Proficiencies & Languages
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Armor</div>
+              <div>{character.armorProficiencies.join(', ') || 'None'}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Weapons</div>
+              <div>{character.weaponProficiencies.join(', ') || 'None'}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Tools</div>
+              <div>{character.toolProficiencies.join(', ') || 'None'}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Languages</div>
+              <div>{character.languages.join(', ') || 'Common'}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* MIDDLE COLUMN: ALL 18 SKILLS */}
+        <div
+          className="lg:col-span-3 rounded-xl border p-3.5 space-y-1"
+          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+        >
+          <div className="flex items-center justify-between pb-1.5 mb-1 border-b" style={{ borderColor: 'var(--ddb-border)' }}>
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">Skills</span>
+            <span className="text-[10px] text-[var(--ddb-text-muted)]">Click dot to cycle prof</span>
+          </div>
+          {SKILLS.map((sk) => {
+            const c = computed.skills[sk.key];
+            return (
+              <div
+                key={sk.key}
+                className="flex items-center justify-between py-1 px-1.5 rounded hover:bg-black/5 dark:hover:bg-white/5 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    onClick={() => cycleSkillProf(sk.key)}
+                    title={`Proficiency: ${c.proficiency} (click to cycle)`}
+                    className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-black shrink-0 cursor-pointer ${
+                      c.proficiency === 'expertise'
+                        ? 'bg-amber-500 border-amber-500 text-white'
+                        : c.proficiency === 'proficient'
+                          ? 'bg-[var(--ddb-red)] border-[var(--ddb-red)] text-white'
+                          : c.proficiency === 'half'
+                            ? 'bg-sky-500/40 border-sky-500 text-sky-700 dark:text-sky-200'
+                            : 'border-[var(--ddb-border-strong)]'
+                    }`}
+                  >
+                    {c.proficiency === 'expertise' ? 'E' : c.proficiency === 'half' ? '½' : ''}
+                  </button>
+                  <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] w-7">
+                    {sk.ability}
+                  </span>
+                  <button
+                    onClick={() =>
+                      setDrawer({
+                        title: sk.label,
+                        subtitle: `${sk.ability.toUpperCase()} • Proficiency: ${c.proficiency}`,
+                        breakdown: c.breakdown,
+                        totalValue: formatSigned(c.total)
+                      })
+                    }
+                    className="truncate font-medium hover:underline cursor-pointer text-left"
+                  >
+                    {sk.label}
+                  </button>
+                </div>
+                <button
+                  onClick={() =>
+                    onRoll({
+                      label: `${sk.label} (${sk.ability.toUpperCase()})`,
+                      formula: `1d20${formatSigned(c.total)}`,
+                      rollType: 'check',
+                      characterName: character.name
+                    })
+                  }
+                  className="font-extrabold font-mono px-2 py-0.5 rounded border hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer shrink-0"
+                  style={{ borderColor: 'var(--ddb-border)' }}
+                >
+                  {formatSigned(c.total)}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* RIGHT COLUMN: 7 TABBED PANELS */}
+        <div
+          className="lg:col-span-6 rounded-xl border overflow-hidden shadow-sm"
+          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+        >
+          {/* Tab Strip */}
+          <div className="flex items-center overflow-x-auto border-b px-2 pt-2 gap-1" style={{ borderColor: 'var(--ddb-border)' }}>
+            {(
+              [
+                ['actions', 'Actions'],
+                ['spells', 'Spells'],
+                ['inventory', 'Inventory'],
+                ['features', 'Features & Traits'],
+                ['description', 'Description'],
+                ['notes', 'Notes'],
+                ['extras', 'Extras']
+              ] as [SheetTab, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setActiveTab(id)}
+                className={`px-3 py-2 text-xs font-bold uppercase tracking-wider border-b-2 transition whitespace-nowrap cursor-pointer ${
+                  activeTab === id
+                    ? 'border-[var(--ddb-red)] text-[var(--ddb-red)]'
+                    : 'border-transparent text-[var(--ddb-text-muted)] hover:text-[var(--ddb-text)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="p-4 space-y-4">
+            {/* TAB 1: ACTIONS */}
+            {activeTab === 'actions' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex gap-1.5">
+                    {(['all', 'attack', 'limited'] as const).map((f) => (
+                      <button
+                        key={f}
+                        onClick={() => setActionFilter(f)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-bold uppercase cursor-pointer ${
+                          actionFilter === f ? 'bg-[var(--ddb-red)] text-white' : 'bg-black/5 dark:bg-white/5 text-[var(--ddb-text-muted)]'
+                        }`}
+                      >
+                        {f === 'all' ? 'All' : f === 'attack' ? 'Attacks' : 'Limited Use'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setShowAddResource((v) => !v)}
+                    className="flex items-center gap-1 text-xs font-bold text-[var(--ddb-red)] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Resource
+                  </button>
+                </div>
+
+                {/* Attacks Table */}
+                {(actionFilter === 'all' || actionFilter === 'attack') && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)] flex items-center gap-1.5">
+                      <Swords className="w-3.5 h-3.5" /> Attacks & Weapon Actions
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="text-[10px] uppercase text-[var(--ddb-text-muted)] border-b" style={{ borderColor: 'var(--ddb-border)' }}>
+                            <th className="text-left py-1.5">Attack</th>
+                            <th className="text-left py-1.5">Range</th>
+                            <th className="text-center py-1.5">Hit / DC</th>
+                            <th className="text-center py-1.5">Damage</th>
+                            <th className="text-left py-1.5">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y" style={{ borderColor: 'var(--ddb-border)' }}>
+                          {computed.attacks.map((atk) => (
+                            <tr key={atk.id} className="hover:bg-black/5 dark:hover:bg-white/5">
+                              <td className="py-2 pr-2 font-bold">
+                                {atk.name} {atk.isMagical && <span className="text-purple-500">✦</span>}
+                              </td>
+                              <td className="py-2 pr-2 text-[var(--ddb-text-muted)]">{atk.range}</td>
+                              <td className="py-2 px-1 text-center">
+                                <button
+                                  onClick={() =>
+                                    onRoll({
+                                      label: `${atk.name} (To Hit)`,
+                                      formula: `1d20${formatSigned(atk.toHit)}`,
+                                      rollType: 'attack',
+                                      characterName: character.name
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded border font-extrabold font-mono hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
+                                  style={{ borderColor: 'var(--ddb-border)' }}
+                                >
+                                  {formatSigned(atk.toHit)}
+                                </button>
+                              </td>
+                              <td className="py-2 px-1 text-center">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    onClick={() =>
+                                      onRoll({
+                                        label: `${atk.name} Damage`,
+                                        formula: `${atk.damageDice}${atk.damageBonus >= 0 ? `+${atk.damageBonus}` : atk.damageBonus}`,
+                                        rollType: 'damage',
+                                        damageType: atk.damageType,
+                                        characterName: character.name
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded border font-bold font-mono hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
+                                    style={{ borderColor: 'var(--ddb-border)' }}
+                                  >
+                                    {atk.damageDice}
+                                    {atk.damageBonus !== 0 ? formatSigned(atk.damageBonus) : ''}
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      onRoll({
+                                        label: `${atk.name} CRIT Damage`,
+                                        formula: `${atk.damageDice}${atk.damageBonus >= 0 ? `+${atk.damageBonus}` : atk.damageBonus}`,
+                                        rollType: 'damage',
+                                        damageType: atk.damageType,
+                                        isCrit: true,
+                                        characterName: character.name
+                                      })
+                                    }
+                                    className="px-1.5 py-1 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold text-[10px] hover:bg-amber-500 hover:text-white cursor-pointer"
+                                    title="Roll Critical Hit Damage (Double Dice)"
+                                  >
+                                    CRIT
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="py-2 pl-2 text-[11px] text-[var(--ddb-text-muted)]">
+                                {atk.damageType} • {atk.properties.slice(0, 3).join(', ')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Limited-Use Resources */}
+                {(actionFilter === 'all' || actionFilter === 'limited') && (
+                  <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+                    <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">
+                      Limited-Use Resources & Class Actions
+                    </div>
+
+                    {showAddResource && (
+                      <div
+                        className="p-3 rounded-lg border flex flex-wrap items-center gap-2 text-xs"
+                        style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                      >
+                        <input
+                          value={newResName}
+                          onChange={(e) => setNewResName(e.target.value)}
+                          placeholder="Resource name (e.g. Action Surge)"
+                          className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded border bg-transparent"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          max={30}
+                          value={newResMax}
+                          onChange={(e) => setNewResMax(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                          className="w-16 px-2 py-1.5 rounded border bg-transparent text-center font-bold"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        />
+                        <select
+                          value={newResReset}
+                          onChange={(e) => setNewResReset(e.target.value as 'short' | 'long')}
+                          className="px-2 py-1.5 rounded border"
+                          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                        >
+                          <option value="short">Short Rest</option>
+                          <option value="long">Long Rest</option>
+                        </select>
+                        <button
+                          onClick={() => {
+                            if (!newResName.trim()) return;
+                            onChange({
+                              ...character,
+                              resources: [
+                                ...character.resources,
+                                {
+                                  id: uuidv4(),
+                                  name: newResName.trim(),
+                                  source: 'Custom',
+                                  max: newResMax,
+                                  used: 0,
+                                  resetOn: newResReset
+                                }
+                              ]
+                            });
+                            setNewResName('');
+                            setShowAddResource(false);
+                          }}
+                          className="px-3 py-1.5 rounded bg-[var(--ddb-red)] text-white font-bold uppercase cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    )}
+
+                    {character.resources.length === 0 ? (
+                      <p className="text-xs text-[var(--ddb-text-muted)]">No limited-use trackers yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {character.resources.map((res) => (
+                          <div
+                            key={res.id}
+                            className="p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2"
+                            style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                          >
+                            <div>
+                              <div className="font-bold text-xs">{res.name}</div>
+                              <div className="text-[10px] text-[var(--ddb-text-muted)]">
+                                {res.source} • Resets on {res.resetOn} rest
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {res.max <= 10 ? (
+                                Array.from({ length: res.max }, (_, idx) => {
+                                  const checked = idx < res.used;
+                                  return (
+                                    <button
+                                      key={idx}
+                                      onClick={() =>
+                                        onChange({
+                                          ...character,
+                                          resources: character.resources.map((r) =>
+                                            r.id === res.id ? { ...r, used: checked ? idx : idx + 1 } : r
+                                          )
+                                        })
+                                      }
+                                      className={`w-4 h-4 rounded border transition cursor-pointer ${
+                                        checked ? 'bg-[var(--ddb-red)] border-[var(--ddb-red)]' : 'border-[var(--ddb-border-strong)]'
+                                      }`}
+                                    />
+                                  );
+                                })
+                              ) : (
+                                <div className="flex items-center gap-1 text-xs font-bold">
+                                  <span>{res.max - res.used} / {res.max}</span>
+                                  <button
+                                    onClick={() =>
+                                      onChange({
+                                        ...character,
+                                        resources: character.resources.map((r) =>
+                                          r.id === res.id ? { ...r, used: Math.min(r.max, r.used + 1) } : r
+                                        )
+                                      })
+                                    }
+                                    className="px-1.5 py-0.5 rounded border cursor-pointer"
+                                    style={{ borderColor: 'var(--ddb-border)' }}
+                                  >
+                                    -1
+                                  </button>
+                                </div>
+                              )}
+                              <button
+                                onClick={() =>
+                                  onChange({
+                                    ...character,
+                                    resources: character.resources.filter((r) => r.id !== res.id)
+                                  })
+                                }
+                                className="text-[var(--ddb-text-muted)] hover:text-red-500 ml-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: SPELLS */}
+            {activeTab === 'spells' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <div className="px-3 py-1.5 rounded-lg border text-center" style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}>
+                      <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Spell Attack</div>
+                      <button
+                        onClick={() =>
+                          onRoll({
+                            label: 'Spell Attack Roll',
+                            formula: `1d20${formatSigned(computed.spellcasting.spellAttackBonus)}`,
+                            rollType: 'attack',
+                            characterName: character.name
+                          })
+                        }
+                        className="font-extrabold text-sm text-[var(--ddb-red)] hover:underline cursor-pointer"
+                      >
+                        {formatSigned(computed.spellcasting.spellAttackBonus)}
+                      </button>
+                    </div>
+                    <div className="px-3 py-1.5 rounded-lg border text-center" style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}>
+                      <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Save DC</div>
+                      <div className="font-extrabold text-sm">{computed.spellcasting.spellSaveDc}</div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setShowAddSpell((v) => !v)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--ddb-red)] text-white text-xs font-bold uppercase cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> {showAddSpell ? 'Done' : 'Manage / Add Spells'}
+                  </button>
+                </div>
+
+                {/* Spell Slot Trackers */}
+                {(Object.keys(computed.spellcasting.spellSlots).length > 0 || computed.spellcasting.pactSlots > 0) && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {Object.entries(computed.spellcasting.spellSlots).map(([lvlStr, max]) => {
+                      const lvl = parseInt(lvlStr, 10);
+                      const used = character.spellSlotsUsed?.[lvl] || 0;
+                      return (
+                        <div
+                          key={lvl}
+                          className="p-2 rounded-lg border flex items-center justify-between text-xs"
+                          style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                        >
+                          <span className="font-bold">Lvl {lvl}</span>
+                          <div className="flex gap-1">
+                            {Array.from({ length: max }, (_, idx) => {
+                              const expended = idx < used;
+                              return (
+                                <button
+                                  key={idx}
+                                  onClick={() =>
+                                    onChange({
+                                      ...character,
+                                      spellSlotsUsed: {
+                                        ...character.spellSlotsUsed,
+                                        [lvl]: expended ? idx : idx + 1
+                                      }
+                                    })
+                                  }
+                                  className={`w-4 h-4 rounded border cursor-pointer ${
+                                    expended ? 'bg-[var(--ddb-red)] border-[var(--ddb-red)]' : 'border-[var(--ddb-border-strong)]'
+                                  }`}
+                                  title={expended ? 'Expended (click to restore)' : 'Available (click to expend)'}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {computed.spellcasting.pactSlots > 0 && (
+                      <div
+                        className="p-2 rounded-lg border flex items-center justify-between text-xs"
+                        style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-gold)' }}
+                      >
+                        <span className="font-bold text-purple-500">Pact (L{computed.spellcasting.pactSlotLevel})</span>
+                        <div className="flex gap-1">
+                          {Array.from({ length: computed.spellcasting.pactSlots }, (_, idx) => {
+                            const expended = idx < character.pactSlotsUsed;
+                            return (
+                              <button
+                                key={idx}
+                                onClick={() =>
+                                  onChange({
+                                    ...character,
+                                    pactSlotsUsed: expended ? idx : idx + 1
+                                  })
+                                }
+                                className={`w-4 h-4 rounded border cursor-pointer ${
+                                  expended ? 'bg-purple-600 border-purple-600' : 'border-purple-400'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Add Spells Browser */}
+                {showAddSpell && (
+                  <div
+                    className="p-3 rounded-xl border space-y-2"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--ddb-text-muted)]" />
+                      <input
+                        value={spellSearch}
+                        onChange={(e) => setSpellSearch(e.target.value)}
+                        placeholder={`Search ${catalog.spells.length} synced spells...`}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border bg-transparent text-xs"
+                        style={{ borderColor: 'var(--ddb-border)' }}
+                      />
+                    </div>
+                    <div className="max-h-52 overflow-y-auto space-y-1">
+                      {catalog.spells
+                        .filter((s) => !spellSearch.trim() || s.name.toLowerCase().includes(spellSearch.toLowerCase()))
+                        .slice(0, 30)
+                        .map((sp) => {
+                          const already = character.spells.some((x) => x.name === sp.name);
+                          return (
+                            <div
+                              key={sp.id}
+                              className="flex items-center justify-between p-2 rounded border text-xs"
+                              style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                            >
+                              <div>
+                                <div className="font-bold">
+                                  {sp.name}{' '}
+                                  <span className="text-[10px] font-normal text-[var(--ddb-text-muted)]">
+                                    ({sp.level === 0 ? 'Cantrip' : `Lvl ${sp.level}`} {sp.school})
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-[var(--ddb-text-muted)]">
+                                  {sp.castingTime} • {sp.range} {sp.concentration ? '• Conc.' : ''}
+                                </div>
+                              </div>
+                              <button
+                                disabled={already}
+                                onClick={() =>
+                                  onChange({
+                                    ...character,
+                                    spells: [
+                                      ...character.spells,
+                                      {
+                                        id: uuidv4(),
+                                        compendiumId: sp.id,
+                                        name: sp.name,
+                                        level: sp.level,
+                                        school: sp.school,
+                                        castingTime: sp.castingTime,
+                                        range: sp.range,
+                                        components: sp.components,
+                                        duration: sp.duration,
+                                        concentration: sp.concentration,
+                                        ritual: sp.ritual,
+                                        description: sp.description,
+                                        higherLevels: sp.higherLevels,
+                                        damageDice: sp.damageDice,
+                                        damageType: sp.damageType,
+                                        saveAbility: sp.saveAbility,
+                                        isAttack: sp.isAttack,
+                                        prepared: true
+                                      }
+                                    ]
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded bg-[var(--ddb-red)] text-white text-[10px] font-bold uppercase disabled:opacity-40 cursor-pointer"
+                              >
+                                {already ? 'Added' : '+ Learn'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Spellbook List */}
+                {character.spells.length === 0 ? (
+                  <p className="text-xs text-[var(--ddb-text-muted)] py-4 text-center">
+                    No spells added yet. Click <strong>Manage / Add Spells</strong> to browse the catalog.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {[...character.spells]
+                      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+                      .map((sp) => (
+                        <div
+                          key={sp.id}
+                          className="p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs"
+                          style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                        >
+                          <div className="min-w-0">
+                            <button
+                              onClick={() =>
+                                setDrawer({
+                                  title: sp.name,
+                                  subtitle: `${sp.level === 0 ? 'Cantrip' : `Level ${sp.level}`} ${sp.school} • ${sp.castingTime} • ${sp.range}`,
+                                  tags: [
+                                    sp.components,
+                                    sp.duration,
+                                    ...(sp.concentration ? ['Concentration'] : []),
+                                    ...(sp.ritual ? ['Ritual'] : [])
+                                  ],
+                                  description: sp.description
+                                })
+                              }
+                              className="font-bold hover:text-[var(--ddb-red)] cursor-pointer text-left"
+                            >
+                              {sp.name}
+                            </button>
+                            <div className="text-[10px] text-[var(--ddb-text-muted)]">
+                              {sp.level === 0 ? 'Cantrip' : `Lvl ${sp.level}`} • {sp.castingTime} • {sp.range}
+                              {sp.concentration && ' • Conc.'}
+                              {sp.ritual && ' • Ritual'}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => castSpell(sp, sp.level)}
+                              className="px-2.5 py-1 rounded bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-[10px] font-bold uppercase cursor-pointer"
+                            >
+                              Cast
+                            </button>
+                            <button
+                              onClick={() =>
+                                onChange({
+                                  ...character,
+                                  spells: character.spells.filter((x) => x.id !== sp.id)
+                                })
+                              }
+                              className="text-[var(--ddb-text-muted)] hover:text-red-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: INVENTORY / EQUIPMENT */}
+            {activeTab === 'inventory' && (
+              <div className="space-y-4">
+                {/* Currency & Encumbrance Bar */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div
+                    className="p-3 rounded-lg border flex items-center justify-between gap-1.5"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    {(['pp', 'gp', 'ep', 'sp', 'cp'] as const).map((coin) => (
+                      <div key={coin} className="text-center flex-1">
+                        <div className="text-[10px] font-extrabold uppercase text-[var(--ddb-gold)]">{coin}</div>
+                        <input
+                          type="number"
+                          min={0}
+                          value={character.currency[coin]}
+                          onChange={(e) =>
+                            onChange({
+                              ...character,
+                              currency: {
+                                ...character.currency,
+                                [coin]: Math.max(0, parseInt(e.target.value, 10) || 0)
+                              }
+                            })
+                          }
+                          className="w-full text-center text-xs font-bold rounded border py-0.5 bg-transparent"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  <div
+                    className="p-3 rounded-lg border flex items-center justify-between text-xs"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Weight Carried</div>
+                      <div className="font-extrabold">
+                        {computed.encumbrance.carriedWeight} / {computed.encumbrance.carryingCapacity} lb
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Attunement</div>
+                      <div className={`font-extrabold ${computed.attunement.used > 3 ? 'text-red-500' : 'text-purple-500'}`}>
+                        {computed.attunement.used} / {computed.attunement.max}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Container Filter + Add Equipment */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {[{ id: 'all', name: 'All' }, ...character.containers].map((c) => (
+                      <button
+                        key={c.id}
+                        onClick={() => setActiveContainer(c.id)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-bold uppercase cursor-pointer ${
+                          activeContainer === c.id ? 'bg-[var(--ddb-red)] text-white' : 'bg-black/5 dark:bg-white/5 text-[var(--ddb-text-muted)]'
+                        }`}
+                      >
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setShowAddItem((v) => !v)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--ddb-red)] text-white text-xs font-bold uppercase cursor-pointer"
+                  >
+                    <Backpack className="w-3.5 h-3.5" /> {showAddItem ? 'Done' : 'Add Equipment'}
+                  </button>
+                </div>
+
+                {showAddItem && (
+                  <div
+                    className="p-3 rounded-xl border space-y-2"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--ddb-text-muted)]" />
+                      <input
+                        value={itemSearch}
+                        onChange={(e) => setItemSearch(e.target.value)}
+                        placeholder={`Search ${catalog.items.length} weapons, armor, magic items...`}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border bg-transparent text-xs"
+                        style={{ borderColor: 'var(--ddb-border)' }}
+                      />
+                    </div>
+                    <div className="max-h-52 overflow-y-auto space-y-1">
+                      {catalog.items
+                        .filter((it) => !itemSearch.trim() || it.name.toLowerCase().includes(itemSearch.toLowerCase()))
+                        .slice(0, 30)
+                        .map((it) => (
+                          <div
+                            key={it.id}
+                            className="flex items-center justify-between p-2 rounded border text-xs"
+                            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                          >
+                            <div>
+                              <div className="font-bold">
+                                {it.name} {it.isMagical && <span className="text-purple-500">✦</span>}
+                              </div>
+                              <div className="text-[10px] text-[var(--ddb-text-muted)]">
+                                {it.category} • {it.weight} lb
+                                {it.damageDice ? ` • ${it.damageDice}` : ''}
+                                {it.baseAc ? ` • AC ${it.baseAc}` : ''}
+                              </div>
+                            </div>
+                            <button
+                              onClick={() =>
+                                onChange({
+                                  ...character,
+                                  inventory: [
+                                    ...character.inventory,
+                                    {
+                                      id: uuidv4(),
+                                      compendiumId: it.id,
+                                      name: it.name,
+                                      category: it.category,
+                                      quantity: 1,
+                                      weight: it.weight,
+                                      cost: it.cost,
+                                      equipped: false,
+                                      requiresAttunement: it.requiresAttunement,
+                                      attuned: false,
+                                      containerId: activeContainer === 'all' ? 'equipment' : activeContainer,
+                                      isMagical: it.isMagical,
+                                      rarity: it.rarity,
+                                      description: it.description,
+                                      damageDice: it.damageDice,
+                                      damageType: it.damageType,
+                                      versatileDice: it.versatileDice,
+                                      weaponRange: it.weaponRange,
+                                      properties: it.properties,
+                                      attackBonus: it.attackBonus,
+                                      damageBonus: it.damageBonus,
+                                      armorType: it.armorType,
+                                      baseAc: it.baseAc,
+                                      maxDexBonus: it.maxDexBonus,
+                                      stealthDisadvantage: it.stealthDisadvantage,
+                                      strRequirement: it.strRequirement,
+                                      proficient: true
+                                    }
+                                  ]
+                                })
+                              }
+                              className="px-2.5 py-1 rounded bg-[var(--ddb-red)] text-white text-[10px] font-bold uppercase cursor-pointer"
+                            >
+                              + Add
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Inventory Table */}
+                <div className="space-y-1.5">
+                  {filteredInventory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs"
+                      style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={item.equipped}
+                          onChange={(e) =>
+                            onChange({
+                              ...character,
+                              inventory: character.inventory.map((x) =>
+                                x.id === item.id ? { ...x, equipped: e.target.checked } : x
+                              )
+                            })
+                          }
+                          title="Equipped"
+                          className="accent-[var(--ddb-red)] w-4 h-4 cursor-pointer"
+                        />
+                        <div className="min-w-0">
+                          <button
+                            onClick={() =>
+                              setDrawer({
+                                title: item.name,
+                                subtitle: `${item.category}${item.rarity ? ` • ${item.rarity}` : ''} • ${item.weight} lb`,
+                                tags: item.properties || [],
+                                description: item.description || 'No description.'
+                              })
+                            }
+                            className="font-bold hover:text-[var(--ddb-red)] cursor-pointer text-left truncate"
+                          >
+                            {item.name} {item.isMagical && <span className="text-purple-500">✦</span>}
+                          </button>
+                          <div className="text-[10px] text-[var(--ddb-text-muted)]">
+                            {item.weight * item.quantity} lb
+                            {item.requiresAttunement && (
+                              <button
+                                onClick={() =>
+                                  onChange({
+                                    ...character,
+                                    inventory: character.inventory.map((x) =>
+                                      x.id === item.id ? { ...x, attuned: !x.attuned } : x
+                                    )
+                                  })
+                                }
+                                className={`ml-2 px-1.5 py-0.2 rounded font-bold uppercase cursor-pointer ${
+                                  item.attuned ? 'bg-purple-600 text-white' : 'border border-purple-400 text-purple-500'
+                                }`}
+                              >
+                                {item.attuned ? 'Attuned' : 'Attune'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() =>
+                            onChange({
+                              ...character,
+                              inventory: character.inventory.map((x) =>
+                                x.id === item.id ? { ...x, quantity: Math.max(1, x.quantity - 1) } : x
+                              )
+                            })
+                          }
+                          className="w-6 h-6 rounded border font-bold cursor-pointer"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        >
+                          -
+                        </button>
+                        <span className="w-6 text-center font-bold">{item.quantity}</span>
+                        <button
+                          onClick={() =>
+                            onChange({
+                              ...character,
+                              inventory: character.inventory.map((x) =>
+                                x.id === item.id ? { ...x, quantity: x.quantity + 1 } : x
+                              )
+                            })
+                          }
+                          className="w-6 h-6 rounded border font-bold cursor-pointer"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        >
+                          +
+                        </button>
+                        <button
+                          onClick={() =>
+                            onChange({
+                              ...character,
+                              inventory: character.inventory.filter((x) => x.id !== item.id)
+                            })
+                          }
+                          className="text-[var(--ddb-text-muted)] hover:text-red-500 ml-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: FEATURES & TRAITS + CUSTOM MODIFIERS */}
+            {activeTab === 'features' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" /> Additive Modifiers & Buffs
+                  </div>
+                  <button
+                    onClick={() => setShowAddMod((v) => !v)}
+                    className="text-xs font-bold text-[var(--ddb-red)] hover:underline cursor-pointer"
+                  >
+                    + Add Modifier
+                  </button>
+                </div>
+
+                {showAddMod && (
+                  <div
+                    className="p-3 rounded-lg border flex flex-wrap items-center gap-2 text-xs"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <input
+                      value={newModSource}
+                      onChange={(e) => setNewModSource(e.target.value)}
+                      placeholder="Source (e.g. Shield of Faith, Magic Belt)"
+                      className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded border bg-transparent"
+                      style={{ borderColor: 'var(--ddb-border)' }}
+                    />
+                    <select
+                      value={newModTarget}
+                      onChange={(e) => setNewModTarget(e.target.value as any)}
+                      className="px-2 py-1.5 rounded border"
+                      style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                    >
+                      <option value="ac">Armor Class</option>
+                      <option value="initiative">Initiative</option>
+                      <option value="speed">Speed (ft)</option>
+                      <option value="maxHp">Max HP</option>
+                      <option value="allSaves">All Saving Throws</option>
+                      <option value="spellSaveDc">Spell Save DC</option>
+                      <option value="spellAttack">Spell Attack</option>
+                    </select>
+                    <input
+                      type="number"
+                      value={newModValue}
+                      onChange={(e) => setNewModValue(parseInt(e.target.value, 10) || 0)}
+                      className="w-16 px-2 py-1.5 rounded border text-center font-bold bg-transparent"
+                      style={{ borderColor: 'var(--ddb-border)' }}
+                    />
+                    <button
+                      onClick={() => {
+                        if (!newModSource.trim()) return;
+                        onChange({
+                          ...character,
+                          customModifiers: [
+                            ...character.customModifiers,
+                            {
+                              id: uuidv4(),
+                              source: newModSource.trim(),
+                              target: newModTarget,
+                              value: newModValue,
+                              active: true
+                            }
+                          ]
+                        });
+                        setNewModSource('');
+                        setShowAddMod(false);
+                      }}
+                      className="px-3 py-1.5 rounded bg-[var(--ddb-red)] text-white font-bold uppercase cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+
+                {character.customModifiers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {character.customModifiers.map((m) => (
+                      <span
+                        key={m.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold"
+                        style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={m.active !== false}
+                          onChange={(e) =>
+                            onChange({
+                              ...character,
+                              customModifiers: character.customModifiers.map((x) =>
+                                x.id === m.id ? { ...x, active: e.target.checked } : x
+                              )
+                            })
+                          }
+                          className="accent-[var(--ddb-red)]"
+                        />
+                        {m.source}: <strong>{formatSigned(m.value)} {m.target}</strong>
+                        <button
+                          onClick={() =>
+                            onChange({
+                              ...character,
+                              customModifiers: character.customModifiers.filter((x) => x.id !== m.id)
+                            })
+                          }
+                          className="text-red-500 ml-0.5 cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+                  {allFeatures.map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() =>
+                        setDrawer({
+                          title: f.name,
+                          subtitle: `${f.category} • ${f.source}`,
+                          description: f.description
+                        })
+                      }
+                      className="w-full text-left p-3 rounded-lg border hover:border-[var(--ddb-red)] transition cursor-pointer"
+                      style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-xs">{f.name}</span>
+                        <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">{f.source}</span>
+                      </div>
+                      {f.description && (
+                        <p className="text-[11px] text-[var(--ddb-text-muted)] mt-1 line-clamp-2">{f.description}</p>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: DESCRIPTION */}
+            {activeTab === 'description' && (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['alignment', 'Alignment'],
+                      ['faith', 'Faith'],
+                      ['lifestyle', 'Lifestyle'],
+                      ['age', 'Age'],
+                      ['height', 'Height'],
+                      ['weight', 'Weight']
+                    ] as const
+                  ).map(([field, label]) => (
+                    <div key={field}>
+                      <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mb-0.5">{label}</label>
+                      <input
+                        value={character.description[field]}
+                        onChange={(e) =>
+                          onChange({
+                            ...character,
+                            description: { ...character.description, [field]: e.target.value }
+                          })
+                        }
+                        className="w-full px-2 py-1.5 rounded border bg-transparent"
+                        style={{ borderColor: 'var(--ddb-border)' }}
+                      />
+                    </div>
+                  ))}
+                </div>
+                {(
+                  [
+                    ['personalityTraits', 'Personality Traits'],
+                    ['ideals', 'Ideals'],
+                    ['bonds', 'Bonds'],
+                    ['flaws', 'Flaws'],
+                    ['backstory', 'Backstory']
+                  ] as const
+                ).map(([field, label]) => (
+                  <div key={field}>
+                    <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mb-0.5">{label}</label>
+                    <textarea
+                      rows={field === 'backstory' ? 4 : 2}
+                      value={character.description[field]}
+                      onChange={(e) =>
+                        onChange({
+                          ...character,
+                          description: { ...character.description, [field]: e.target.value }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded border bg-transparent"
+                      style={{ borderColor: 'var(--ddb-border)' }}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* TAB 6: NOTES */}
+            {activeTab === 'notes' && (
+              <div className="space-y-3 text-xs">
+                {(
+                  [
+                    ['organizations', 'Organizations'],
+                    ['allies', 'Allies'],
+                    ['enemies', 'Enemies'],
+                    ['other', 'Session & Adventure Notes']
+                  ] as const
+                ).map(([field, label]) => (
+                  <div key={field}>
+                    <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">{label}</label>
+                    <textarea
+                      rows={field === 'other' ? 5 : 2}
+                      value={character.notes[field]}
+                      onChange={(e) =>
+                        onChange({
+                          ...character,
+                          notes: { ...character.notes, [field]: e.target.value }
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded border bg-transparent"
+                      style={{ borderColor: 'var(--ddb-border)' }}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* TAB 7: EXTRAS (Familiars, Wild Shape, Mounts, Companions) */}
+            {activeTab === 'extras' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase text-[var(--ddb-red)] flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5" /> Familiars, Wild Shapes, Mounts & Companions
+                  </span>
+                  <button
+                    onClick={() => setShowAddExtra((v) => !v)}
+                    className="px-2.5 py-1 rounded bg-[var(--ddb-red)] text-white text-[11px] font-bold uppercase cursor-pointer"
+                  >
+                    + Add Extra
+                  </button>
+                </div>
+
+                {showAddExtra && (
+                  <div
+                    className="p-3 rounded-lg border flex flex-wrap gap-2 text-xs"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <input
+                      value={newExtraName}
+                      onChange={(e) => setNewExtraName(e.target.value)}
+                      placeholder="Name (e.g. Owl Familiar, Dire Wolf)"
+                      className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded border bg-transparent"
+                      style={{ borderColor: 'var(--ddb-border)' }}
+                    />
+                    <select
+                      value={newExtraCat}
+                      onChange={(e) => setNewExtraCat(e.target.value as any)}
+                      className="px-2 py-1.5 rounded border"
+                      style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                    >
+                      <option value="familiar">Familiar</option>
+                      <option value="wildshape">Wild Shape</option>
+                      <option value="mount">Mount</option>
+                      <option value="companion">Companion</option>
+                      <option value="sidekick">Sidekick</option>
+                    </select>
+                    <button
+                      onClick={() => {
+                        if (!newExtraName.trim()) return;
+                        onChange({
+                          ...character,
+                          extras: [
+                            ...character.extras,
+                            {
+                              id: uuidv4(),
+                              name: newExtraName.trim(),
+                              category: newExtraCat,
+                              creatureType: 'Beast',
+                              ac: 12,
+                              hpCurrent: 10,
+                              hpMax: 10,
+                              speed: '40 ft.',
+                              attacks: [{ name: 'Bite / Strike', toHit: 4, damage: '1d6+2' }]
+                            }
+                          ]
+                        });
+                        setNewExtraName('');
+                        setShowAddExtra(false);
+                      }}
+                      className="px-3 py-1.5 rounded bg-[var(--ddb-red)] text-white font-bold uppercase cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+
+                {character.extras.length === 0 ? (
+                  <p className="text-xs text-[var(--ddb-text-muted)] text-center py-6">
+                    No extras yet. Add your Familiar, Wild Shape forms, Mount, or Companion here.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {character.extras.map((ex) => (
+                      <div
+                        key={ex.id}
+                        className="p-3 rounded-lg border space-y-2 text-xs"
+                        style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="font-bold">{ex.name}</div>
+                            <div className="text-[10px] uppercase text-[var(--ddb-text-muted)]">
+                              {ex.category} • AC {ex.ac} • {ex.speed}
+                            </div>
+                          </div>
+                          <button
+                            onClick={() =>
+                              onChange({ ...character, extras: character.extras.filter((x) => x.id !== ex.id) })
+                            }
+                            className="text-red-500 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>HP: <strong>{ex.hpCurrent} / {ex.hpMax}</strong></span>
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() =>
+                                onChange({
+                                  ...character,
+                                  extras: character.extras.map((x) =>
+                                    x.id === ex.id ? { ...x, hpCurrent: Math.max(0, x.hpCurrent - 1) } : x
+                                  )
+                                })
+                              }
+                              className="px-2 py-0.5 rounded border font-bold cursor-pointer"
+                              style={{ borderColor: 'var(--ddb-border)' }}
+                            >
+                              -1
+                            </button>
+                            <button
+                              onClick={() =>
+                                onChange({
+                                  ...character,
+                                  extras: character.extras.map((x) =>
+                                    x.id === ex.id ? { ...x, hpCurrent: Math.min(x.hpMax, x.hpCurrent + 1) } : x
+                                  )
+                                })
+                              }
+                              className="px-2 py-0.5 rounded border font-bold cursor-pointer"
+                              style={{ borderColor: 'var(--ddb-border)' }}
+                            >
+                              +1
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Slide-out Detail Drawer */}
+      <DetailDrawer drawer={drawer} onClose={() => setDrawer(null)} />
+
+      {/* Short / Long Rest Modal */}
+      <RestModal
+        mode={restMode}
+        character={character}
+        computed={computed}
+        onClose={() => setRestMode(null)}
+        onChange={onChange}
+        onRoll={onRoll}
+      />
+    </div>
+  );
+};
