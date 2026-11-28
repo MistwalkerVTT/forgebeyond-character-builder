@@ -297,9 +297,17 @@ export function App() {
                       <div className="p-4 space-y-3">
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-12 h-12 rounded-xl bg-[var(--ddb-red)] text-white flex items-center justify-center font-display font-bold text-xl shrink-0">
-                              {ch.name?.[0]?.toUpperCase() || '?'}
-                            </div>
+                            {ch.avatarUrl ? (
+                              <img
+                                src={ch.avatarUrl}
+                                alt={ch.name}
+                                className="w-12 h-12 rounded-xl object-cover border border-slate-400 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-12 h-12 rounded-xl bg-[var(--ddb-red)] text-white flex items-center justify-center font-display font-bold text-xl shrink-0">
+                                {ch.name?.[0]?.toUpperCase() || '?'}
+                              </div>
+                            )}
                             <div className="min-w-0">
                               <h3 className="font-display font-bold text-base truncate">{ch.name}</h3>
                               <p className="text-xs text-[var(--ddb-text-muted)] truncate">

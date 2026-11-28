@@ -15,6 +15,7 @@ import { computeCharacter, formatSigned } from '../engine/characterCalculator';
 import { exportToMistWalkerJson } from '../engine/characterFactory';
 import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
 import { RestModal } from './RestModal';
+import { PortraitUploader } from '../components/PortraitUploader';
 import {
   Backpack,
   BookOpen,
@@ -286,11 +287,11 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   );
 
   return (
+    <div className="ddb-sheet-backdrop min-h-[calc(100vh-56px)]">
     <div className="max-w-[1440px] mx-auto px-3 sm:px-5 py-3 sm:py-4 pb-36 lg:pb-24 space-y-3 sm:space-y-4">
       {/* STICKY MOBILE COMPACT COMBAT STRIP (< lg) */}
       <div
-        className="lg:hidden sticky top-14 z-30 -mx-3 px-3 py-2 border-b shadow-sm flex items-center justify-between gap-2"
-        style={{ backgroundColor: 'var(--ddb-header-bg)', color: 'var(--ddb-header-text)', borderColor: 'rgba(255,255,255,0.1)' }}
+        className="lg:hidden sticky top-14 z-30 -mx-3 px-3 py-2 border-b shadow-sm flex items-center justify-between gap-2 bg-[#12181f] text-slate-100 border-slate-700"
       >
         <div className="min-w-0 flex-1">
           <div className="font-display font-bold text-sm truncate">{character.name}</div>
@@ -344,65 +345,59 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
         </div>
       </div>
 
-      {/* CHARACTER HEADER BANNER (Desktop & Tablet) */}
-      <div
-        className="hidden lg:flex rounded-xl border p-4 flex-wrap items-center justify-between gap-4 shadow-sm"
-        style={{ backgroundColor: 'var(--ddb-header-bg)', color: 'var(--ddb-header-text)', borderColor: 'var(--ddb-border)' }}
-      >
+      {/* CHARACTER HEADER BANNER (Stavros Style — Desktop & Tablet) */}
+      <div className="hidden lg:flex rounded-xl border border-slate-700 bg-[#141a22]/95 px-4 py-3 flex-wrap items-center justify-between gap-4 shadow-lg">
         <div className="flex items-center gap-3.5">
-          {character.avatarUrl ? (
-            <img
-              src={character.avatarUrl}
-              alt={character.name}
-              className="w-14 h-14 rounded-xl object-cover border-2 border-[var(--ddb-gold)]"
-            />
-          ) : (
-            <div className="w-14 h-14 rounded-xl bg-[var(--ddb-red)] border-2 border-[var(--ddb-gold)] flex items-center justify-center font-display font-bold text-2xl text-white">
-              {character.name?.[0]?.toUpperCase() || '?'}
-            </div>
-          )}
+          <PortraitUploader
+            avatarUrl={character.avatarUrl}
+            name={character.name}
+            variant="sheet"
+            onChange={(dataUrl) => onChange({ ...character, avatarUrl: dataUrl })}
+          />
           <div>
-            <h1 className="text-xl sm:text-2xl font-display font-bold leading-tight">{character.name}</h1>
-            <div className="text-xs sm:text-sm text-slate-300 flex flex-wrap items-center gap-x-2">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-display font-bold leading-tight text-white">{character.name}</h1>
+              <button
+                onClick={onEditBuilder}
+                className="px-2 py-0.5 rounded border border-slate-600 hover:border-sky-400 text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-white cursor-pointer"
+              >
+                MANAGE
+              </button>
+            </div>
+            <div className="text-xs text-slate-300 flex flex-wrap items-center gap-x-2 mt-0.5">
               <span>{character.speciesName}</span>
               <span>•</span>
               <span className="font-semibold text-amber-300">{computed.classSummary}</span>
               <span>•</span>
-              <span>Level {computed.totalLevel}</span>
+              <span>LVL {computed.totalLevel}</span>
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={onEditBuilder}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold uppercase cursor-pointer"
-          >
-            <Edit3 className="w-3.5 h-3.5" /> Builder / Level Up
-          </button>
-          <button
-            onClick={() => setRestMode('short')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-xs font-bold uppercase cursor-pointer"
-          >
-            <Flame className="w-3.5 h-3.5" /> Short Rest
-          </button>
-          <button
-            onClick={() => setRestMode('long')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-bold uppercase cursor-pointer"
-          >
-            <Moon className="w-3.5 h-3.5" /> Long Rest
-          </button>
-          <button
             onClick={handleCopyShareLink}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold uppercase cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-600 hover:border-sky-400 bg-[#1b232d] text-slate-100 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
             title="Copy shareable character link"
           >
             {copiedShare ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
-            {copiedShare ? 'Link Copied' : 'Share'}
+            {copiedShare ? 'Copied' : 'Share'}
+          </button>
+          <button
+            onClick={() => setRestMode('short')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-600 hover:border-amber-400 bg-[#1b232d] text-slate-100 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+          >
+            <Flame className="w-3.5 h-3.5 text-amber-400" /> Short Rest
+          </button>
+          <button
+            onClick={() => setRestMode('long')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-600 hover:border-indigo-400 bg-[#1b232d] text-slate-100 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+          >
+            <Moon className="w-3.5 h-3.5 text-indigo-400" /> Long Rest
           </button>
           <button
             onClick={handleExportMistWalker}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs font-bold uppercase cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-emerald-600/70 hover:border-emerald-400 bg-emerald-950/60 text-emerald-200 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
             title="Export MistWalker-compatible JSON"
           >
             <Download className="w-3.5 h-3.5" /> MistWalker JSON
@@ -412,15 +407,14 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
 
       {/* TOP STRIP: 6 ABILITIES + PB + SPEED + INSPIRATION + INIT + AC + HP */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        {/* 6 Ability Score Boxes */}
+        {/* 6 Framed Ability Score Boxes (Stavros Style) */}
         <div className={`${mobileSection === 'abilities' ? 'grid' : 'hidden'} lg:grid xl:col-span-5 grid-cols-2 sm:grid-cols-6 gap-2`}>
           {ABILITIES.map((ab) => {
             const c = computed.abilities[ab.key];
             return (
               <div
                 key={ab.key}
-                className="relative rounded-xl border-2 p-2 flex flex-col items-center justify-between text-center shadow-sm hover:border-[var(--ddb-red)] transition"
-                style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                className="ddb-sheet-card relative rounded-xl px-2 pt-2 pb-2.5 flex flex-col items-center justify-between text-center"
               >
                 <button
                   onClick={() =>
@@ -438,13 +432,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                         })
                     })
                   }
-                  className="absolute top-1 right-1 text-[var(--ddb-text-muted)] hover:text-[var(--ddb-red)] cursor-pointer"
+                  className="absolute top-1 right-1 text-slate-400 hover:text-sky-400 cursor-pointer"
                   title="Inspect / Override"
                 >
                   <Info className="w-3 h-3" />
                 </button>
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--ddb-red)]">
-                  {ab.short}
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
+                  {ab.label}
                 </div>
                 <button
                   onClick={() =>
@@ -455,13 +449,12 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                       characterName: character.name
                     })
                   }
-                  className="my-1 px-2.5 py-0.5 rounded-lg border font-extrabold text-xl hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
-                  style={{ borderColor: 'var(--ddb-border)' }}
+                  className="ddb-roll-pill my-1.5 px-3 py-1 text-xl w-full"
                   title={`Roll ${ab.label} check`}
                 >
                   {formatSigned(c.modifier)}
                 </button>
-                <div className="text-xs font-bold px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10">
+                <div className="text-xs font-extrabold px-3 py-0.5 rounded-full bg-[#0e1319] border border-slate-500 text-slate-200">
                   {c.total}
                 </div>
               </div>
@@ -469,16 +462,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           })}
         </div>
 
-        {/* Combat Vitals Strip */}
+        {/* Combat Vitals Strip (Stavros Style) */}
         <div className={`${mobileSection === 'combat' ? 'grid' : 'hidden'} lg:grid xl:col-span-7 grid-cols-2 sm:grid-cols-6 gap-2`}>
           {/* Proficiency Bonus */}
-          <div
-            className="rounded-xl border p-2 flex flex-col items-center justify-center text-center"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-          >
-            <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Proficiency</span>
-            <span className="text-2xl font-extrabold text-[var(--ddb-red)]">+{computed.proficiencyBonus}</span>
-            <span className="text-[10px] text-[var(--ddb-text-muted)]">Bonus</span>
+          <div className="ddb-sheet-card rounded-xl p-2 flex flex-col items-center justify-center text-center">
+            <span className="text-[10px] font-bold uppercase text-slate-400">Proficiency</span>
+            <span className="text-2xl font-extrabold text-white my-0.5">+{computed.proficiencyBonus}</span>
+            <span className="text-[10px] font-bold uppercase text-slate-400">Bonus</span>
           </div>
 
           {/* Walking Speed */}
@@ -492,19 +482,15 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                 onOverrideChange: (val) => onChange({ ...character, speedOverride: val })
               })
             }
-            className="rounded-xl border p-2 flex flex-col items-center justify-center text-center hover:border-[var(--ddb-red)] cursor-pointer"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+            className="ddb-sheet-card rounded-xl p-2 flex flex-col items-center justify-center text-center hover:border-sky-400 cursor-pointer"
           >
-            <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Walking</span>
-            <span className="text-2xl font-extrabold">{computed.speed.total}<span className="text-xs font-semibold">ft</span></span>
-            <span className="text-[10px] text-[var(--ddb-text-muted)]">Speed</span>
+            <span className="text-[10px] font-bold uppercase text-slate-400">Walking</span>
+            <span className="text-2xl font-extrabold text-white my-0.5">{computed.speed.total}<span className="text-xs font-semibold text-slate-300">ft.</span></span>
+            <span className="text-[10px] font-bold uppercase text-slate-400">Speed</span>
           </button>
 
-          {/* Initiative */}
-          <div
-            className="rounded-xl border p-2 flex flex-col items-center justify-center text-center relative"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-          >
+          {/* Initiative + Heroic Inspiration */}
+          <div className="ddb-sheet-card rounded-xl p-2 flex flex-col items-center justify-center text-center relative">
             <button
               onClick={() =>
                 setDrawer({
@@ -515,11 +501,11 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                   onOverrideChange: (val) => onChange({ ...character, initiativeOverride: val })
                 })
               }
-              className="absolute top-1 right-1 text-[var(--ddb-text-muted)] hover:text-[var(--ddb-red)] cursor-pointer"
+              className="absolute top-1 right-1 text-slate-400 hover:text-sky-400 cursor-pointer"
             >
               <Info className="w-3 h-3" />
             </button>
-            <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Initiative</span>
+            <span className="text-[10px] font-bold uppercase text-slate-400">Initiative</span>
             <button
               onClick={() =>
                 onRoll({
@@ -529,22 +515,21 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                   characterName: character.name
                 })
               }
-              className="mt-0.5 px-3 py-0.5 rounded-lg border font-extrabold text-xl hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
-              style={{ borderColor: 'var(--ddb-border)' }}
+              className="ddb-roll-pill mt-1 px-3 py-0.5 text-lg"
             >
               {formatSigned(computed.initiative.total)}
             </button>
             <button
               onClick={() => onChange({ ...character, heroicInspiration: !character.heroicInspiration })}
               className={`mt-1 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded cursor-pointer ${
-                character.heroicInspiration ? 'bg-amber-500 text-white' : 'bg-black/5 dark:bg-white/10 text-[var(--ddb-text-muted)]'
+                character.heroicInspiration ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400 border border-slate-600'
               }`}
             >
-              {character.heroicInspiration ? '★ Inspired' : '☆ Insp.'}
+              {character.heroicInspiration ? '★ Inspired' : 'Heroic Insp.'}
             </button>
           </div>
 
-          {/* Armor Class */}
+          {/* Armor Class Shield */}
           <button
             onClick={() =>
               setDrawer({
@@ -556,83 +541,81 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                 onOverrideChange: (val) => onChange({ ...character, acOverride: val })
               })
             }
-            className="rounded-xl border-2 p-2 flex flex-col items-center justify-center text-center hover:border-[var(--ddb-red)] cursor-pointer"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-gold)' }}
+            className="ddb-sheet-card rounded-xl p-2 flex flex-col items-center justify-center text-center hover:border-amber-400 cursor-pointer border-slate-400"
           >
-            <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] flex items-center gap-1">
-              <Shield className="w-3 h-3 text-[var(--ddb-gold)]" /> Armor
+            <span className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+              <Shield className="w-3 h-3 text-amber-400" /> Armor
             </span>
-            <span className="text-2xl font-extrabold">{computed.ac.total}</span>
-            <span className="text-[10px] text-[var(--ddb-text-muted)] truncate max-w-full">
-              {computed.ac.formulaLabel}
-            </span>
+            <span className="text-2xl font-extrabold text-white my-0.5">{computed.ac.total}</span>
+            <span className="text-[10px] font-bold uppercase text-slate-400">Class</span>
           </button>
 
-          {/* Hit Points Widget (spans 2 cols) */}
-          <div
-            className="col-span-2 rounded-xl border p-2.5 flex flex-col justify-between gap-1.5"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-          >
-            <div className="flex items-center justify-between">
-              <button
-                onClick={() =>
-                  setDrawer({
-                    title: 'Hit Points Breakdown',
-                    breakdown: computed.maxHp.breakdown,
-                    totalValue: computed.maxHp.total,
-                    overrideValue: character.hpMaxOverride ?? null,
-                    onOverrideChange: (val) => onChange({ ...character, hpMaxOverride: val })
-                  })
-                }
-                className="text-[10px] font-bold uppercase text-[var(--ddb-red)] flex items-center gap-1 hover:underline cursor-pointer"
-              >
-                <Heart className="w-3 h-3" /> Hit Points
-              </button>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-extrabold text-lg">
-                  {character.hpCurrent} <span className="text-xs text-[var(--ddb-text-muted)]">/ {computed.maxHp.total}</span>
-                </span>
-                <label className="flex items-center gap-1 text-[10px] font-bold text-sky-500">
-                  TMP
-                  <input
-                    type="number"
-                    min={0}
-                    value={character.hpTemp}
-                    onChange={(e) => onChange({ ...character, hpTemp: Math.max(0, parseInt(e.target.value, 10) || 0) })}
-                    className="w-10 px-1 py-0.5 rounded border text-center text-xs font-bold bg-transparent"
-                    style={{ borderColor: 'var(--ddb-border)' }}
-                  />
-                </label>
+          {/* Hit Points Widget (Stavros stacked HEAL/DAMAGE + CURRENT/MAX/TEMP) */}
+          <div className="ddb-sheet-card col-span-2 rounded-xl p-2.5 flex flex-col justify-between gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col gap-1 w-16 shrink-0">
+                <button
+                  onClick={() => applyHpChange('heal')}
+                  className="py-0.5 rounded border border-emerald-500/70 bg-emerald-950/60 hover:bg-emerald-600 text-emerald-300 hover:text-white text-[10px] font-extrabold uppercase cursor-pointer"
+                >
+                  Heal
+                </button>
+                <input
+                  type="number"
+                  min={0}
+                  value={hpDelta}
+                  onChange={(e) => setHpDelta(e.target.value)}
+                  placeholder="0"
+                  className="w-full px-1 py-0.5 rounded border border-slate-600 bg-[#0e1319] text-center text-xs font-bold text-white"
+                />
+                <button
+                  onClick={() => applyHpChange('damage')}
+                  className="py-0.5 rounded border border-red-500/70 bg-red-950/60 hover:bg-red-600 text-red-300 hover:text-white text-[10px] font-extrabold uppercase cursor-pointer"
+                >
+                  Damage
+                </button>
+              </div>
+
+              <div className="flex-1 flex flex-col items-center">
+                <div className="flex items-baseline gap-2 text-center">
+                  <div>
+                    <div className="text-[9px] font-bold uppercase text-slate-400">Current</div>
+                    <div className="text-2xl font-extrabold text-white">{character.hpCurrent}</div>
+                  </div>
+                  <span className="text-slate-500 text-lg">/</span>
+                  <button
+                    onClick={() =>
+                      setDrawer({
+                        title: 'Hit Points Breakdown',
+                        breakdown: computed.maxHp.breakdown,
+                        totalValue: computed.maxHp.total,
+                        overrideValue: character.hpMaxOverride ?? null,
+                        onOverrideChange: (val) => onChange({ ...character, hpMaxOverride: val })
+                      })
+                    }
+                    className="cursor-pointer hover:text-sky-400"
+                  >
+                    <div className="text-[9px] font-bold uppercase text-slate-400">Max</div>
+                    <div className="text-2xl font-extrabold text-slate-200">{computed.maxHp.total}</div>
+                  </button>
+                  <div className="pl-1">
+                    <div className="text-[9px] font-bold uppercase text-sky-400">Temp</div>
+                    <input
+                      type="number"
+                      min={0}
+                      value={character.hpTemp}
+                      onChange={(e) => onChange({ ...character, hpTemp: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                      className="w-11 px-1 py-0.5 rounded border border-slate-600 bg-[#0e1319] text-center text-sm font-bold text-sky-300"
+                    />
+                  </div>
+                </div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mt-1">Hit Points</div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => applyHpChange('heal')}
-                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase cursor-pointer"
-              >
-                Heal
-              </button>
-              <input
-                type="number"
-                min={0}
-                value={hpDelta}
-                onChange={(e) => setHpDelta(e.target.value)}
-                placeholder="Amt"
-                className="flex-1 min-w-0 px-2 py-1 rounded border text-center text-xs font-bold bg-transparent"
-                style={{ borderColor: 'var(--ddb-border)' }}
-              />
-              <button
-                onClick={() => applyHpChange('damage')}
-                className="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-[10px] font-bold uppercase cursor-pointer"
-              >
-                Dmg
-              </button>
-            </div>
-
             {character.hpCurrent === 0 && (
-              <div className="flex items-center justify-between pt-1 border-t text-[10px]" style={{ borderColor: 'var(--ddb-border)' }}>
-                <span className="font-bold text-red-500 flex items-center gap-1">
+              <div className="flex items-center justify-between pt-1 border-t border-slate-700 text-[10px]">
+                <span className="font-bold text-red-400 flex items-center gap-1">
                   <Skull className="w-3 h-3" /> Death Saves
                 </span>
                 <button
@@ -658,7 +641,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                       });
                     }
                   }}
-                  className="px-1.5 py-0.5 rounded bg-red-600 text-white font-bold uppercase cursor-pointer"
+                  className="ddb-roll-pill px-2 py-0.5 text-[10px] border-red-500 text-red-200"
                 >
                   Roll ({character.deathSaves.successes}✓ / {character.deathSaves.failures}✕)
                 </button>
@@ -669,10 +652,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
       </div>
 
       {/* CONDITIONS & CONCENTRATION BAR */}
-      <div
-        className={`${mobileSection === 'combat' ? 'flex' : 'hidden'} lg:flex rounded-xl border px-3 py-2 flex-wrap items-center justify-between gap-2 text-xs`}
-        style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-      >
+      <div className={`ddb-sheet-card ${mobileSection === 'combat' ? 'flex' : 'hidden'} lg:flex rounded-xl px-3 py-2 flex-wrap items-center justify-between gap-2 text-xs`}>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mr-1">Conditions:</span>
           {STANDARD_CONDITIONS.map((cond) => {
@@ -727,20 +707,15 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* LEFT COLUMN: SAVING THROWS + SENSES + PROFICIENCIES */}
         <div className={`${mobileSection === 'abilities' ? 'block' : 'hidden'} lg:block lg:col-span-3 space-y-4`}>
-          {/* Saving Throws */}
-          <div
-            className="rounded-xl border p-3.5 space-y-2"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-          >
-            <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">Saving Throws</div>
-            <div className="grid grid-cols-2 gap-1.5">
+          {/* Saving Throws (Stavros Rounded Interactive Pills) */}
+          <div className="ddb-sheet-card rounded-xl p-3.5 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
               {ABILITIES.map((ab) => {
                 const sv = computed.saves[ab.key];
                 return (
                   <div
                     key={ab.key}
-                    className="flex items-center justify-between px-2 py-1.5 rounded-lg border text-xs"
-                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                    className="flex items-center justify-between pl-2 pr-1 py-1 rounded-full border border-slate-600 bg-[#10161d] text-xs"
                   >
                     <button
                       onClick={() =>
@@ -757,10 +732,10 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                     >
                       <span
                         className={`w-2.5 h-2.5 rounded-full border ${
-                          sv.proficient ? 'bg-[var(--ddb-red)] border-[var(--ddb-red)]' : 'border-[var(--ddb-border-strong)]'
+                          sv.proficient ? 'bg-slate-100 border-slate-100' : 'border-slate-500'
                         }`}
                       />
-                      <span className="font-bold">{ab.short}</span>
+                      <span className="font-bold text-slate-200">{ab.short}</span>
                     </button>
                     <button
                       onClick={() =>
@@ -771,7 +746,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                           characterName: character.name
                         })
                       }
-                      className="font-extrabold font-mono px-1.5 py-0.5 rounded hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
+                      className="ddb-roll-pill rounded-full px-2.5 py-0.5 text-xs"
                     >
                       {formatSigned(sv.total)}
                     </button>
@@ -779,75 +754,80 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                 );
               })}
             </div>
+            <div className="text-center text-[10px] font-bold uppercase tracking-widest text-slate-400 pt-1">
+              Saving Throws
+            </div>
           </div>
 
-          {/* Senses */}
-          <div
-            className="rounded-xl border p-3.5 space-y-2"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-          >
-            <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)] flex items-center gap-1">
-              <Eye className="w-3.5 h-3.5" /> Senses
-            </div>
+          {/* Senses (Stavros Oval Badges) */}
+          <div className="ddb-sheet-card rounded-xl p-3.5 space-y-2">
             {[
-              ['Passive WIS (Perception)', computed.passives.perception],
-              ['Passive INT (Investigation)', computed.passives.investigation],
-              ['Passive WIS (Insight)', computed.passives.insight]
+              ['PASSIVE PERCEPTION', computed.passives.perception],
+              ['PASSIVE INVESTIGATION', computed.passives.investigation],
+              ['PASSIVE INSIGHT', computed.passives.insight]
             ].map(([label, val]) => (
-              <div key={label as string} className="flex items-center justify-between text-xs py-1 border-b last:border-0" style={{ borderColor: 'var(--ddb-border)' }}>
-                <span className="font-medium">{label}</span>
-                <span className="font-extrabold text-sm">{val}</span>
+              <div
+                key={label as string}
+                className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-full border border-slate-600 bg-[#10161d] text-xs"
+              >
+                <span className="w-7 h-7 rounded-full border border-slate-500 bg-[#18212b] flex items-center justify-center font-extrabold text-sm text-white shrink-0">
+                  {val}
+                </span>
+                <span className="text-[10px] font-bold tracking-wider text-slate-300">{label}</span>
               </div>
             ))}
             {character.speciesDarkvision > 0 && (
-              <div className="text-xs font-semibold text-amber-600 dark:text-amber-400 pt-1">
+              <div className="text-center text-xs font-semibold text-slate-300 pt-1">
                 Darkvision {character.speciesDarkvision} ft.
               </div>
             )}
+            <div className="text-center text-[10px] font-bold uppercase tracking-widest text-slate-400 pt-1 flex items-center justify-center gap-1">
+              <Eye className="w-3 h-3" /> Senses
+            </div>
           </div>
 
-          {/* Proficiencies & Languages */}
-          <div
-            className="rounded-xl border p-3.5 space-y-2.5 text-xs"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-          >
-            <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">
-              Proficiencies & Languages
-            </div>
+          {/* Proficiencies & Training */}
+          <div className="ddb-sheet-card rounded-xl p-3.5 space-y-2.5 text-xs">
             <div>
-              <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Armor</div>
-              <div>{character.armorProficiencies.join(', ') || 'None'}</div>
+              <div className="text-[10px] font-extrabold uppercase text-slate-400">Armor</div>
+              <div className="text-slate-200">{character.armorProficiencies.join(', ') || 'None'}</div>
             </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Weapons</div>
-              <div>{character.weaponProficiencies.join(', ') || 'None'}</div>
+            <div className="border-t border-slate-700/70 pt-2">
+              <div className="text-[10px] font-extrabold uppercase text-slate-400">Weapons</div>
+              <div className="text-slate-200">{character.weaponProficiencies.join(', ') || 'None'}</div>
             </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Tools</div>
-              <div>{character.toolProficiencies.join(', ') || 'None'}</div>
+            <div className="border-t border-slate-700/70 pt-2">
+              <div className="text-[10px] font-extrabold uppercase text-slate-400">Tools</div>
+              <div className="text-slate-200">{character.toolProficiencies.join(', ') || 'None'}</div>
             </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Languages</div>
-              <div>{character.languages.join(', ') || 'Common'}</div>
+            <div className="border-t border-slate-700/70 pt-2">
+              <div className="text-[10px] font-extrabold uppercase text-slate-400">Languages</div>
+              <div className="text-slate-200">{character.languages.join(', ') || 'Common'}</div>
+            </div>
+            <div className="text-center text-[10px] font-bold uppercase tracking-widest text-slate-400 pt-1">
+              Proficiencies &amp; Training
             </div>
           </div>
         </div>
 
-        {/* MIDDLE COLUMN: ALL 18 SKILLS */}
+        {/* MIDDLE COLUMN: ALL 18 SKILLS (Stavros Dark Card + Pill Buttons) */}
         <div
-          className={`${mobileSection === 'abilities' ? 'block' : 'hidden'} lg:block lg:col-span-3 rounded-xl border p-3.5 space-y-1`}
-          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          className={`ddb-sheet-card ${mobileSection === 'abilities' ? 'block' : 'hidden'} lg:block lg:col-span-3 rounded-xl p-3.5 space-y-1`}
         >
-          <div className="flex items-center justify-between pb-1.5 mb-1 border-b" style={{ borderColor: 'var(--ddb-border)' }}>
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">Skills</span>
-            <span className="text-[10px] text-[var(--ddb-text-muted)]">Click dot to cycle prof</span>
+          <div className="flex items-center justify-between pb-1.5 mb-1 border-b border-slate-700 text-[10px] font-bold uppercase text-slate-400">
+            <div className="flex items-center gap-2">
+              <span>Prof</span>
+              <span>Mod</span>
+              <span>Skill</span>
+            </div>
+            <span>Bonus</span>
           </div>
           {SKILLS.map((sk) => {
             const c = computed.skills[sk.key];
             return (
               <div
                 key={sk.key}
-                className="flex items-center justify-between py-1 px-1.5 rounded hover:bg-black/5 dark:hover:bg-white/5 text-xs"
+                className="flex items-center justify-between py-1 px-1 rounded hover:bg-white/5 text-xs"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <button
@@ -855,17 +835,17 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                     title={`Proficiency: ${c.proficiency} (click to cycle)`}
                     className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center text-[8px] font-black shrink-0 cursor-pointer ${
                       c.proficiency === 'expertise'
-                        ? 'bg-amber-500 border-amber-500 text-white'
+                        ? 'bg-amber-400 border-amber-400 text-slate-950'
                         : c.proficiency === 'proficient'
-                          ? 'bg-[var(--ddb-red)] border-[var(--ddb-red)] text-white'
+                          ? 'bg-slate-100 border-slate-100 text-slate-950'
                           : c.proficiency === 'half'
-                            ? 'bg-sky-500/40 border-sky-500 text-sky-700 dark:text-sky-200'
-                            : 'border-[var(--ddb-border-strong)]'
+                            ? 'bg-sky-500/40 border-sky-400 text-sky-200'
+                            : 'border-slate-500'
                     }`}
                   >
                     {c.proficiency === 'expertise' ? 'E' : c.proficiency === 'half' ? '½' : ''}
                   </button>
-                  <span className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] w-7">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 w-7">
                     {sk.ability}
                   </span>
                   <button
@@ -877,7 +857,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                         totalValue: formatSigned(c.total)
                       })
                     }
-                    className="truncate font-medium hover:underline cursor-pointer text-left"
+                    className="truncate font-medium text-slate-100 hover:text-sky-300 cursor-pointer text-left"
                   >
                     {sk.label}
                   </button>
@@ -891,25 +871,25 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                       characterName: character.name
                     })
                   }
-                  className="font-extrabold font-mono px-2 py-0.5 rounded border hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer shrink-0"
-                  style={{ borderColor: 'var(--ddb-border)' }}
+                  className="ddb-roll-pill px-2.5 py-0.5 text-xs min-w-[42px] shrink-0"
                 >
                   {formatSigned(c.total)}
                 </button>
               </div>
             );
           })}
+          <div className="text-center text-[10px] font-bold uppercase tracking-widest text-slate-400 pt-2">
+            Skills
+          </div>
         </div>
 
-        {/* RIGHT COLUMN: 7 TABBED PANELS */}
+        {/* RIGHT COLUMN: 7 TABBED PANELS (Stavros Dark Card) */}
         <div
-          className={`${mobileSection !== 'abilities' ? 'block' : 'hidden'} lg:block lg:col-span-6 rounded-xl border overflow-hidden shadow-sm`}
-          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          className={`ddb-sheet-card ${mobileSection !== 'abilities' ? 'block' : 'hidden'} lg:block lg:col-span-6 rounded-xl overflow-hidden`}
         >
-          {/* Tab Strip (all 7 on desktop; sub-tabs for "More" on mobile) */}
+          {/* Tab Strip */}
           <div
-            className={`${mobileSection === 'more' ? 'flex' : 'hidden'} lg:flex items-center overflow-x-auto no-scrollbar border-b px-2 pt-2 gap-1`}
-            style={{ borderColor: 'var(--ddb-border)' }}
+            className={`${mobileSection === 'more' ? 'flex' : 'hidden'} lg:flex items-center overflow-x-auto no-scrollbar border-b border-slate-700 px-2 pt-2 gap-1`}
           >
             {(
               [
@@ -917,7 +897,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                 ['spells', 'Spells'],
                 ['inventory', 'Inventory'],
                 ['features', 'Features & Traits'],
-                ['description', 'Description'],
+                ['description', 'Background'],
                 ['notes', 'Notes'],
                 ['extras', 'Extras']
               ] as [SheetTab, string][]
@@ -925,10 +905,10 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
               <button
                 key={id}
                 onClick={() => setActiveTab(id)}
-                className={`px-3 py-2 text-xs font-bold uppercase tracking-wider border-b-2 transition whitespace-nowrap cursor-pointer ${
+                className={`px-3 py-2 text-[11px] font-bold uppercase tracking-wider border-b-2 transition whitespace-nowrap cursor-pointer ${
                   activeTab === id
-                    ? 'border-[var(--ddb-red)] text-[var(--ddb-red)]'
-                    : 'border-transparent text-[var(--ddb-text-muted)] hover:text-[var(--ddb-text)]'
+                    ? 'border-sky-400 text-white'
+                    : 'border-transparent text-slate-400 hover:text-slate-100'
                 }`}
               >
                 {label}
@@ -1051,12 +1031,15 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                         </thead>
                         <tbody className="divide-y" style={{ borderColor: 'var(--ddb-border)' }}>
                           {computed.attacks.map((atk) => (
-                            <tr key={atk.id} className="hover:bg-black/5 dark:hover:bg-white/5">
-                              <td className="py-2 pr-2 font-bold">
-                                {atk.name} {atk.isMagical && <span className="text-purple-500">✦</span>}
+                            <tr key={atk.id} className="hover:bg-white/5 border-b border-slate-700/60">
+                              <td className="py-2.5 pr-2 font-bold">
+                                <span className={atk.isMagical ? 'text-sky-400' : 'text-slate-100'}>
+                                  {atk.name}
+                                </span>
+                                {atk.isMagical && <span className="text-purple-400 ml-1">✦</span>}
                               </td>
-                              <td className="py-2 pr-2 text-[var(--ddb-text-muted)]">{atk.range}</td>
-                              <td className="py-2 px-1 text-center">
+                              <td className="py-2.5 pr-2 text-slate-300">{atk.range}</td>
+                              <td className="py-2.5 px-1 text-center">
                                 <button
                                   onClick={() =>
                                     onRoll({
@@ -1066,14 +1049,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                                       characterName: character.name
                                     })
                                   }
-                                  className="px-2.5 py-1 rounded border font-extrabold font-mono hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
-                                  style={{ borderColor: 'var(--ddb-border)' }}
+                                  className="ddb-roll-pill px-3 py-1 text-xs min-w-[44px]"
                                 >
                                   {formatSigned(atk.toHit)}
                                 </button>
                               </td>
-                              <td className="py-2 px-1 text-center">
-                                <div className="inline-flex items-center gap-1">
+                              <td className="py-2.5 px-1 text-center">
+                                <div className="inline-flex flex-wrap items-center justify-center gap-1">
                                   <button
                                     onClick={() =>
                                       onRoll({
@@ -1084,12 +1066,29 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                                         characterName: character.name
                                       })
                                     }
-                                    className="px-2 py-1 rounded border font-bold font-mono hover:bg-[var(--ddb-red)] hover:text-white transition cursor-pointer"
-                                    style={{ borderColor: 'var(--ddb-border)' }}
+                                    className="ddb-roll-pill px-2.5 py-1 text-xs"
                                   >
                                     {atk.damageDice}
                                     {atk.damageBonus !== 0 ? formatSigned(atk.damageBonus) : ''}
                                   </button>
+                                  {atk.sourceItem?.versatileDice && (
+                                    <button
+                                      onClick={() =>
+                                        onRoll({
+                                          label: `${atk.name} (2H Versatile)`,
+                                          formula: `${atk.sourceItem?.versatileDice}${atk.damageBonus >= 0 ? `+${atk.damageBonus}` : atk.damageBonus}`,
+                                          rollType: 'damage',
+                                          damageType: atk.damageType,
+                                          characterName: character.name
+                                        })
+                                      }
+                                      className="ddb-roll-pill px-2 py-1 text-[11px] border-sky-500/60"
+                                      title="Versatile (Two-Handed) Damage"
+                                    >
+                                      {atk.sourceItem.versatileDice}
+                                      {atk.damageBonus !== 0 ? formatSigned(atk.damageBonus) : ''}
+                                    </button>
+                                  )}
                                   <button
                                     onClick={() =>
                                       onRoll({
@@ -1101,14 +1100,14 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                                         characterName: character.name
                                       })
                                     }
-                                    className="px-1.5 py-1 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold text-[10px] hover:bg-amber-500 hover:text-white cursor-pointer"
+                                    className="px-1.5 py-1 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold text-[10px] hover:bg-amber-500 hover:text-slate-950 cursor-pointer"
                                     title="Roll Critical Hit Damage (Double Dice)"
                                   >
                                     CRIT
                                   </button>
                                 </div>
                               </td>
-                              <td className="py-2 pl-2 text-[11px] text-[var(--ddb-text-muted)]">
+                              <td className="py-2.5 pl-2 text-[11px] text-slate-400">
                                 {atk.damageType} • {atk.properties.slice(0, 3).join(', ')}
                               </td>
                             </tr>
@@ -2185,6 +2184,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
         onChange={onChange}
         onRoll={onRoll}
       />
+    </div>
     </div>
   );
 };

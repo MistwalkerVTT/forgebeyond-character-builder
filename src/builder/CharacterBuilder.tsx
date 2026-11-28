@@ -5,8 +5,7 @@ import {
   SKILLS,
   type AbilityKey,
   type CharacterSheetData,
-  type ClassChoiceEntry,
-  type SkillKey
+  type ClassChoiceEntry
 } from '../types/character';
 import type { CompendiumCatalog, CompendiumClass } from '../types/compendium';
 import {
@@ -15,22 +14,24 @@ import {
   getPointBuySpent,
   POINT_BUY_COSTS
 } from '../engine/characterCalculator';
+import { getRandomFantasyName, PortraitUploader } from '../components/PortraitUploader';
 import {
   BookOpen,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Coins,
   Dices,
   ExternalLink,
+  FileText,
   Plus,
   Search,
   Settings,
   Shield,
   Sparkles,
-  Swords,
-  Trash2,
-  User,
-  Users
+  Trash2
 } from 'lucide-react';
 
 interface CharacterBuilderProps {
@@ -41,19 +42,50 @@ interface CharacterBuilderProps {
   onOpenCobaltSync: () => void;
 }
 
-const STEPS = [
-  { id: 'home', label: '1. Home', icon: Settings },
-  { id: 'class', label: '2. Class', icon: Swords },
-  { id: 'background', label: '3. Background', icon: BookOpen },
-  { id: 'species', label: '4. Species', icon: Users },
-  { id: 'abilities', label: '5. Abilities', icon: Dices },
-  { id: 'equipment', label: '6. Equipment & Bio', icon: User }
-] as const;
+type BuilderTab = 'settings' | 'class' | 'background' | 'species' | 'abilities' | 'equipment' | 'whatsNext';
 
-type StepId = (typeof STEPS)[number]['id'];
+const BUILDER_TABS: { id: BuilderTab; label: string; isSettings?: boolean }[] = [
+  { id: 'settings', label: 'SETTINGS', isSettings: true },
+  { id: 'class', label: '1. CLASS' },
+  { id: 'background', label: '2. BACKGROUND' },
+  { id: 'species', label: '3. SPECIES' },
+  { id: 'abilities', label: '4. ABILITIES' },
+  { id: 'equipment', label: '5. EQUIPMENT' },
+  { id: 'whatsNext', label: "WHAT'S NEXT ▸" }
+];
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
-const FIGHTING_STYLES = ['Archery', 'Defense', 'Dueling', 'Great Weapon Fighting', 'Protection', 'Two-Weapon Fighting', 'Blind Fighting', 'Thrown Weapon Fighting'];
+const FIGHTING_STYLES = [
+  'Archery',
+  'Defense',
+  'Dueling',
+  'Great Weapon Fighting',
+  'Protection',
+  'Two-Weapon Fighting',
+  'Blind Fighting',
+  'Thrown Weapon Fighting'
+];
+
+const CLASS_COLORS: Record<string, string> = {
+  barbarian: '#b45309',
+  bard: '#9333ea',
+  cleric: '#475569',
+  druid: '#4d7c0f',
+  fighter: '#7c2d12',
+  monk: '#0284c7',
+  paladin: '#ca8a04',
+  ranger: '#15803d',
+  rogue: '#334155',
+  sorcerer: '#be123c',
+  warlock: '#6d28d9',
+  wizard: '#1d4ed8',
+  artificer: '#b45309',
+  'blood hunter': '#991b1b'
+};
+
+function getClassColor(name: string): string {
+  return CLASS_COLORS[name.toLowerCase()] || '#475569';
+}
 
 function getAsiLevelsForClass(className: string): number[] {
   const lower = className.toLowerCase();
@@ -69,23 +101,43 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
   onViewSheet,
   onOpenCobaltSync
 }) => {
-  const [step, setStep] = useState<StepId>('home');
-  const [search, setSearch] = useState('');
-  const [editionFilter, setEditionFilter] = useState<'all' | '2024' | '2014'>('all');
-  const [showAddClass, setShowAddClass] = useState(character.classes.length === 0);
+  const [tab, setTab] = useState<BuilderTab>('class');
+  const [classSearch, setClassSearch] = useState('');
+  const [speciesSearch, setSpeciesSearch] = useState('');
+  const [speciesSourceFilter, setSpeciesSourceFilter] = useState('all');
+  const [showLegacySpecies, setShowLegacySpecies] = useState(true);
+  const [itemSearch, setItemSearch] = useState('');
+  const [showAddClassBrowser, setShowAddClassBrowser] = useState(character.classes.length === 0);
+
+  // Collapsible groups
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    class2024: true,
+    classLegacy: true,
+    species2024: true,
+    speciesLegacy: true,
+    bgDetails: false,
+    bgPhysical: false,
+    bgPersonal: false,
+    bgNotes: false,
+    eqStarting: true,
+    eqInventory: false,
+    eqOther: false,
+    eqAddItems: false,
+    eqCurrency: false
+  });
+  const [startingEqMode, setStartingEqMode] = useState<'none' | 'equipment' | 'gold'>('none');
+
+  const toggleGroup = (key: string) =>
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const computed = useMemo(() => computeCharacter(character), [character]);
+  const tabIdx = BUILDER_TABS.findIndex((t) => t.id === tab);
 
-  const filterByEdition = <T extends { edition?: '2024' | '2014'; name: string }>(list: T[]) => {
-    const q = search.trim().toLowerCase();
-    return list.filter((item) => {
-      if (editionFilter !== 'all' && item.edition && item.edition !== editionFilter) return false;
-      if (character.preferences.edition !== 'both' && item.edition && item.edition !== character.preferences.edition) {
-        return false;
-      }
-      if (q && !item.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
+  const goPrev = () => {
+    if (tabIdx > 0) setTab(BUILDER_TABS[tabIdx - 1].id);
+  };
+  const goNext = () => {
+    if (tabIdx < BUILDER_TABS.length - 1) setTab(BUILDER_TABS[tabIdx + 1].id);
   };
 
   const addClassToCharacter = (cls: CompendiumClass) => {
@@ -110,7 +162,6 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
     const nextWeapons = Array.from(new Set([...character.weaponProficiencies, ...cls.weaponProficiencies]));
     const nextTools = Array.from(new Set([...character.toolProficiencies, ...cls.toolProficiencies]));
 
-    // Auto-seed iconic class resources
     const nextResources = [...character.resources];
     const ensureRes = (name: string, max: number, resetOn: 'short' | 'long', desc: string) => {
       if (!nextResources.some((r) => r.name.toLowerCase() === name.toLowerCase())) {
@@ -147,7 +198,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
     const nextComp = computeCharacter(updated);
     updated.hpCurrent = nextComp.maxHp.total;
     onChange(updated);
-    setShowAddClass(false);
+    setShowAddClassBrowser(false);
   };
 
   const updateClassEntry = (entryId: string, patch: Partial<ClassChoiceEntry>) => {
@@ -168,6 +219,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
       remaining[0] = { ...remaining[0], isStartingClass: true };
     }
     onChange({ ...character, classes: remaining });
+    if (remaining.length === 0) setShowAddClassBrowser(true);
   };
 
   const roll4d6DropLowest = () => {
@@ -179,390 +231,466 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
     onChange({ ...character, abilityMethod: 'manual', baseAbilities: rolled });
   };
 
-  const stepIdx = STEPS.findIndex((s) => s.id === step);
+  const applyStartingEquipment = () => {
+    setStartingEqMode('equipment');
+    const primary = character.classes[0];
+    const clsDef = primary
+      ? catalog.classes.find((c) => c.id === primary.classId || c.name.toLowerCase() === primary.className.toLowerCase())
+      : null;
+    const itemNames = clsDef?.startingEquipmentOptions?.[0]?.items || ['Longsword', 'Chain Mail', 'Shield', "Explorer's Pack"];
+    const toAdd = itemNames
+      .map((name) => catalog.items.find((it) => it.name.toLowerCase() === name.toLowerCase()))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .map((it) => ({
+        id: uuidv4(),
+        compendiumId: it.id,
+        name: it.name,
+        category: it.category,
+        quantity: 1,
+        weight: it.weight,
+        cost: it.cost,
+        equipped: it.category === 'weapon' || it.category === 'armor' || it.category === 'shield',
+        requiresAttunement: it.requiresAttunement,
+        attuned: false,
+        containerId: 'equipment',
+        isMagical: it.isMagical,
+        rarity: it.rarity,
+        description: it.description,
+        damageDice: it.damageDice,
+        damageType: it.damageType,
+        versatileDice: it.versatileDice,
+        weaponRange: it.weaponRange,
+        properties: it.properties,
+        attackBonus: it.attackBonus,
+        damageBonus: it.damageBonus,
+        armorType: it.armorType,
+        baseAc: it.baseAc,
+        maxDexBonus: it.maxDexBonus,
+        stealthDisadvantage: it.stealthDisadvantage,
+        strRequirement: it.strRequirement,
+        proficient: true
+      }));
+    if (toAdd.length > 0) {
+      onChange({ ...character, inventory: [...character.inventory, ...toAdd] });
+      setOpenGroups((prev) => ({ ...prev, eqInventory: true }));
+    }
+  };
+
+  const applyStartingGold = () => {
+    setStartingEqMode('gold');
+    onChange({
+      ...character,
+      currency: { ...character.currency, gp: (character.currency.gp || 0) + 125 }
+    });
+    setOpenGroups((prev) => ({ ...prev, eqCurrency: true }));
+  };
+
+  // Filtered classes & species
+  const classes2024 = useMemo(
+    () =>
+      catalog.classes
+        .filter((c) => c.edition === '2024' && (!classSearch.trim() || c.name.toLowerCase().includes(classSearch.toLowerCase())))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [catalog.classes, classSearch]
+  );
+  const classesLegacy = useMemo(
+    () =>
+      catalog.classes
+        .filter((c) => c.edition !== '2024' && (!classSearch.trim() || c.name.toLowerCase().includes(classSearch.toLowerCase())))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [catalog.classes, classSearch]
+  );
+
+  const speciesSources = useMemo(
+    () => Array.from(new Set(catalog.species.map((s) => s.source))).sort(),
+    [catalog.species]
+  );
+  const species2024 = useMemo(
+    () =>
+      catalog.species
+        .filter(
+          (s) =>
+            s.edition === '2024' &&
+            (speciesSourceFilter === 'all' || s.source === speciesSourceFilter) &&
+            (!speciesSearch.trim() || s.name.toLowerCase().includes(speciesSearch.toLowerCase()))
+        )
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [catalog.species, speciesSearch, speciesSourceFilter]
+  );
+  const speciesLegacy = useMemo(
+    () =>
+      catalog.species
+        .filter(
+          (s) =>
+            s.edition !== '2024' &&
+            (speciesSourceFilter === 'all' || s.source === speciesSourceFilter) &&
+            (!speciesSearch.trim() || s.name.toLowerCase().includes(speciesSearch.toLowerCase()))
+        )
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [catalog.species, speciesSearch, speciesSourceFilter]
+  );
+
+  const totalGpValue = useMemo(() => {
+    const c = character.currency;
+    return +(c.pp * 10 + c.gp + c.ep * 0.5 + c.sp * 0.1 + c.cp * 0.01).toFixed(2);
+  }, [character.currency]);
+
+  const selectedBgObj = useMemo(
+    () => catalog.backgrounds.find((b) => b.name === character.backgroundName),
+    [catalog.backgrounds, character.backgroundName]
+  );
 
   return (
-    <div className="min-h-[calc(100vh-56px)] flex flex-col">
-      {/* D&D Beyond style Builder Stepper Bar */}
-      <div
-        className="sticky top-14 z-30 border-b shadow-sm"
-        style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-      >
+    <div className="min-h-[calc(100vh-56px)] flex flex-col bg-[#f4f1ea] dark:bg-[#0f1419]">
+      {/* EXACT D&D BEYOND DARK SUB-HEADER */}
+      <div className="sticky top-14 z-30 bg-[#12181c] text-white border-b border-white/10 shadow-md">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar snap-x w-full sm:w-auto pb-0.5 sm:pb-0">
-            {STEPS.map((s) => {
-              const Icon = s.icon;
-              const active = step === s.id;
+          {/* Left Identity */}
+          <div className="hidden md:flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded bg-slate-800 border border-slate-600 overflow-hidden flex items-center justify-center shrink-0">
+              {character.avatarUrl ? (
+                <img src={character.avatarUrl} alt={character.name} className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-xs font-bold text-slate-300">{character.name?.[0]?.toUpperCase() || '?'}</span>
+              )}
+            </div>
+            <div className="leading-tight min-w-0">
+              <div className="font-display font-bold text-sm tracking-wide">Character Builder</div>
+              <div className="text-[11px] text-slate-400 truncate max-w-[160px]">{character.name}</div>
+            </div>
+          </div>
+
+          {/* Center Exact 5-Step Tabs (+ Settings & What's Next) */}
+          <div className="flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar snap-x flex-1 md:flex-initial justify-start md:justify-center">
+            {BUILDER_TABS.map((t) => {
+              const active = tab === t.id;
               return (
                 <button
-                  key={s.id}
-                  onClick={() => { setStep(s.id); setSearch(''); }}
-                  className={`snap-start flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-md text-xs font-bold uppercase tracking-wider transition whitespace-nowrap cursor-pointer shrink-0 ${
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`snap-start px-2.5 sm:px-3 py-2 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap border-b-2 transition cursor-pointer flex items-center gap-1 shrink-0 ${
                     active
-                      ? 'bg-[var(--ddb-red)] text-white shadow-sm'
-                      : 'hover:bg-black/5 dark:hover:bg-white/5 text-[var(--ddb-text-muted)]'
+                      ? 'border-sky-400 text-white'
+                      : 'border-transparent text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  {s.label}
+                  {t.isSettings && <Settings className="w-3.5 h-3.5" />}
+                  {t.label}
                 </button>
               );
             })}
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
-            <div className="flex items-center gap-2.5 text-xs font-semibold text-[var(--ddb-text-muted)]">
-              <span>Lvl <strong className="text-[var(--ddb-text)]">{computed.totalLevel}</strong></span>
-              <span>AC <strong className="text-[var(--ddb-text)]">{computed.ac.total}</strong></span>
-              <span>HP <strong className="text-[var(--ddb-text)]">{computed.maxHp.total}</strong></span>
-              <span>PB <strong className="text-[var(--ddb-text)]">+{computed.proficiencyBonus}</strong></span>
-            </div>
-            <button
-              onClick={onViewSheet}
-              className="flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition cursor-pointer shrink-0"
-            >
-              View Sheet <ExternalLink className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          {/* Right View Sheet Icon Button */}
+          <button
+            onClick={onViewSheet}
+            title="View Character Sheet"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-600 hover:border-sky-400 text-slate-200 hover:text-white text-[11px] font-bold uppercase cursor-pointer shrink-0"
+          >
+            <FileText className="w-4 h-4" />
+            <span className="hidden sm:inline">Sheet</span>
+          </button>
         </div>
       </div>
 
-      {/* Builder Body */}
-      <div className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
-        {/* STEP 1: HOME / PREFERENCES */}
-        {step === 'home' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* CENTERED D&D BEYOND BUILDER COLUMN WITH FLANKING BLUE CHEVRONS */}
+      <div className="flex-1 w-full max-w-[780px] mx-auto px-3 sm:px-6 py-6 pb-24 sm:pb-12 relative">
+        {/* Desktop Flanking Blue Step Chevrons */}
+        {tabIdx > 0 && (
+          <button
+            onClick={goPrev}
+            title={`Previous: ${BUILDER_TABS[tabIdx - 1].label}`}
+            className="hidden lg:flex fixed left-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded bg-sky-400/90 hover:bg-sky-500 text-white items-center justify-center shadow-md cursor-pointer transition"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+        )}
+        {tabIdx < BUILDER_TABS.length - 1 && (
+          <button
+            onClick={goNext}
+            title={`Next: ${BUILDER_TABS[tabIdx + 1].label}`}
+            className="hidden lg:flex fixed right-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded bg-sky-400/90 hover:bg-sky-500 text-white items-center justify-center shadow-md cursor-pointer transition"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        )}
+
+        {/* PERSISTENT PORTRAIT UPLOAD + CHARACTER NAME BAR (Matches all 5 screenshots) */}
+        <div
+          className="flex items-center gap-4 pb-5 mb-6 border-b"
+          style={{ borderColor: 'var(--ddb-border)' }}
+        >
+          <PortraitUploader
+            avatarUrl={character.avatarUrl}
+            name={character.name}
+            variant="builder"
+            onChange={(dataUrl) => onChange({ ...character, avatarUrl: dataUrl })}
+          />
+          <div className="flex-1 min-w-0 space-y-1">
+            <label className="block text-xs font-bold text-[var(--ddb-text)]">Character Name</label>
+            <input
+              type="text"
+              value={character.name}
+              onChange={(e) => onChange({ ...character, name: e.target.value })}
+              className="w-full max-w-sm px-3 py-1.5 rounded border text-sm font-medium focus:outline-none focus:border-sky-500"
+              style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+              placeholder="Enter character name..."
+            />
+            <div>
+              <button
+                type="button"
+                onClick={() => onChange({ ...character, name: getRandomFantasyName(character.name) })}
+                className="text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+              >
+                SHOW SUGGESTIONS
+              </button>
+            </div>
+          </div>
+          <div className="hidden sm:flex flex-col items-end text-xs text-[var(--ddb-text-muted)] shrink-0">
+            <span className="font-bold text-[var(--ddb-text)]">Level {computed.totalLevel}</span>
+            <span>AC {computed.ac.total} • HP {computed.maxHp.total}</span>
+          </div>
+        </div>
+
+        {/* ============================================================ */}
+        {/* SETTINGS TAB */}
+        {/* ============================================================ */}
+        {tab === 'settings' && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-2xl font-display font-bold">Character Preferences</h1>
-                <p className="text-sm text-[var(--ddb-text-muted)]">
-                  Configure your character name, ruleset edition (2024 / 2014), sourcebooks, and sheet rules.
+                <p className="text-xs text-[var(--ddb-text-muted)]">
+                  Configure sourcebooks, ruleset edition (5.5e 2024 + 2014 Legacy), advancement, and encumbrance.
                 </p>
               </div>
               <button
                 onClick={onOpenCobaltSync}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold transition hover:border-[var(--ddb-red)] cursor-pointer"
+                className="flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-bold hover:border-sky-500 cursor-pointer"
                 style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
               >
                 <Sparkles className="w-4 h-4 text-[var(--ddb-gold)]" />
                 {catalog.cobaltConnected
-                  ? `Cobalt Synced (${catalog.counts.classes} Classes, ${catalog.counts.spells} Spells, ${catalog.counts.items} Items)`
-                  : 'Sync D&D Beyond via Cobalt'}
+                  ? `Cobalt Active (${catalog.counts.classes} Classes • ${catalog.counts.species} Species • ${catalog.counts.items} Items)`
+                  : 'Sync Cobalt Compendium'}
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div
-                className="p-5 rounded-xl border space-y-4"
-                style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-              >
-                <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--ddb-red)]">Identity</h2>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
-                    Character Name
-                  </label>
-                  <input
-                    type="text"
-                    value={character.name}
-                    onChange={(e) => onChange({ ...character, name: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-transparent text-base font-semibold focus:outline-none focus:border-[var(--ddb-red)]"
-                    style={{ borderColor: 'var(--ddb-border)' }}
-                    placeholder="Enter hero name..."
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
-                    Portrait / Avatar URL
-                  </label>
-                  <input
-                    type="url"
-                    value={character.avatarUrl || ''}
-                    onChange={(e) => onChange({ ...character, avatarUrl: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border bg-transparent text-sm focus:outline-none focus:border-[var(--ddb-red)]"
-                    style={{ borderColor: 'var(--ddb-border)' }}
-                    placeholder="https://..."
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
-                    Ruleset Edition
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['both', '2024', '2014'] as const).map((ed) => (
-                      <button
-                        key={ed}
-                        onClick={() =>
-                          onChange({
-                            ...character,
-                            preferences: { ...character.preferences, edition: ed }
-                          })
-                        }
-                        className={`py-2 px-3 rounded-lg border text-xs font-bold uppercase transition cursor-pointer ${
-                          character.preferences.edition === ed
-                            ? 'bg-[var(--ddb-red)] text-white border-[var(--ddb-red)]'
-                            : 'border-[var(--ddb-border)] hover:border-[var(--ddb-red)]'
-                        }`}
-                      >
-                        {ed === 'both' ? 'Both (2024 + 2014)' : ed === '2024' ? '2024 Core' : '2014 Legacy'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div
-                className="p-5 rounded-xl border space-y-4"
-                style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-              >
-                <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--ddb-red)]">
-                  Sources & Mechanics
-                </h2>
-                <div className="grid grid-cols-2 gap-3 text-sm">
-                  {(
-                    [
-                      ['core2024', '2024 Core Rules'],
-                      ['legacy2014', '2014 Legacy Rules'],
-                      ['expanded', 'Expanded Sourcebooks'],
-                      ['homebrew', 'Homebrew Content']
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label key={key} className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={character.preferences.sources[key]}
-                        onChange={(e) =>
-                          onChange({
-                            ...character,
-                            preferences: {
-                              ...character.preferences,
-                              sources: { ...character.preferences.sources, [key]: e.target.checked }
-                            }
-                          })
-                        }
-                        className="accent-[var(--ddb-red)] w-4 h-4"
-                      />
-                      <span className="font-medium text-xs">{label}</span>
-                    </label>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
-                      Hit Point Type
-                    </label>
-                    <select
-                      value={character.preferences.hpType}
-                      onChange={(e) =>
-                        onChange({
-                          ...character,
-                          preferences: { ...character.preferences, hpType: e.target.value as 'fixed' | 'manual' }
-                        })
-                      }
-                      className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
-                      style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                    >
-                      <option value="fixed">Fixed (Average)</option>
-                      <option value="manual">Manual (Rolled)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
-                      Encumbrance
-                    </label>
-                    <select
-                      value={character.preferences.encumbranceType}
+            <div
+              className="p-5 rounded-xl border space-y-4"
+              style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+            >
+              <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">Sources</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                {(
+                  [
+                    ['core2024', '2024 Core Rules (5.5e)'],
+                    ['legacy2014', '2014 Legacy Content'],
+                    ['expanded', 'Expanded Sourcebooks'],
+                    ['homebrew', 'Homebrew Content']
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex items-center justify-between p-2.5 rounded-lg border cursor-pointer" style={{ borderColor: 'var(--ddb-border)' }}>
+                    <span className="text-xs font-semibold">{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={character.preferences.sources[key]}
                       onChange={(e) =>
                         onChange({
                           ...character,
                           preferences: {
                             ...character.preferences,
-                            encumbranceType: e.target.value as 'none' | 'standard' | 'variant'
+                            sources: { ...character.preferences.sources, [key]: e.target.checked }
                           }
                         })
                       }
-                      className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
-                      style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                    >
-                      <option value="none">No Encumbrance</option>
-                      <option value="standard">Standard (STR × 15)</option>
-                      <option value="variant">Variant Encumbrance</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
-                      Advancement
-                    </label>
-                    <select
-                      value={character.preferences.advancementType}
-                      onChange={(e) =>
-                        onChange({
-                          ...character,
-                          preferences: { ...character.preferences, advancementType: e.target.value as 'milestone' | 'xp' }
-                        })
-                      }
-                      className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
-                      style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                    >
-                      <option value="milestone">Milestone</option>
-                      <option value="xp">Experience Points (XP)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
-                      Sheet Privacy
-                    </label>
-                    <select
-                      value={character.preferences.privacy}
-                      onChange={(e) =>
-                        onChange({
-                          ...character,
-                          preferences: { ...character.preferences, privacy: e.target.value as 'public' | 'unlisted' | 'private' }
-                        })
-                      }
-                      className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
-                      style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                    >
-                      <option value="public">Public (Shareable Link)</option>
-                      <option value="unlisted">Unlisted</option>
-                      <option value="private">Private</option>
-                    </select>
-                  </div>
+                      className="accent-[var(--ddb-red)] w-4 h-4"
+                    />
+                  </label>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">Advancement Type</label>
+                  <select
+                    value={character.preferences.advancementType}
+                    onChange={(e) =>
+                      onChange({ ...character, preferences: { ...character.preferences, advancementType: e.target.value as 'milestone' | 'xp' } })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <option value="milestone">Milestone</option>
+                    <option value="xp">XP</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">Hit Point Type</label>
+                  <select
+                    value={character.preferences.hpType}
+                    onChange={(e) =>
+                      onChange({ ...character, preferences: { ...character.preferences, hpType: e.target.value as 'fixed' | 'manual' } })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <option value="fixed">Fixed</option>
+                    <option value="manual">Manual</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">Encumbrance Type</label>
+                  <select
+                    value={character.preferences.encumbranceType}
+                    onChange={(e) =>
+                      onChange({ ...character, preferences: { ...character.preferences, encumbranceType: e.target.value as 'none' | 'standard' | 'variant' } })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <option value="none">No Encumbrance</option>
+                    <option value="standard">Use Encumbrance</option>
+                    <option value="variant">Variant Encumbrance</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">Character Privacy</label>
+                  <select
+                    value={character.preferences.privacy}
+                    onChange={(e) =>
+                      onChange({ ...character, preferences: { ...character.preferences, privacy: e.target.value as 'public' | 'unlisted' | 'private' } })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <option value="public">Public</option>
+                    <option value="unlisted">Campaign / Unlisted</option>
+                    <option value="private">Private</option>
+                  </select>
                 </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* STEP 2: CLASS & MULTICLASSING */}
-        {step === 'class' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-2xl font-display font-bold">Class & Multiclassing</h1>
-                <p className="text-sm text-[var(--ddb-text-muted)]">
-                  Total Character Level: <strong>{computed.totalLevel}</strong> • Proficiency Bonus:{' '}
-                  <strong>+{computed.proficiencyBonus}</strong> • Max HP: <strong>{computed.maxHp.total}</strong>
-                </p>
-              </div>
-              <button
-                onClick={() => setShowAddClass((v) => !v)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> {showAddClass ? 'Hide Class Browser' : 'Add / Multiclass'}
-              </button>
+        {/* ============================================================ */}
+        {/* 1. CLASS (Matches Screenshot 1) */}
+        {/* ============================================================ */}
+        {tab === 'class' && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="text-2xl font-display font-bold">Choose a Class</h1>
+              {character.classes.length > 0 && (
+                <button
+                  onClick={() => setShowAddClassBrowser((v) => !v)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold uppercase cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> {showAddClassBrowser ? 'Hide Class List' : 'Add Another Class'}
+                </button>
+              )}
             </div>
 
-            {/* Active Classes */}
+            {/* Active Selected Classes */}
             {character.classes.map((entry) => {
-              const def = catalog.classes.find(
-                (c) => c.id === entry.classId || (c.name.toLowerCase() === entry.className.toLowerCase() && c.edition === entry.edition)
-              ) || catalog.classes.find((c) => c.name.toLowerCase() === entry.className.toLowerCase());
+              const def =
+                catalog.classes.find((c) => c.id === entry.classId || (c.name.toLowerCase() === entry.className.toLowerCase() && c.edition === entry.edition)) ||
+                catalog.classes.find((c) => c.name.toLowerCase() === entry.className.toLowerCase());
               const asiLevels = getAsiLevelsForClass(entry.className).filter((l) => l <= entry.level);
 
               return (
                 <div
                   key={entry.id}
-                  className="p-5 rounded-xl border space-y-4"
+                  className="rounded-xl border p-4 space-y-4 shadow-sm"
                   style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--ddb-border)' }}>
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-[var(--ddb-red)]/10 text-[var(--ddb-red)] flex items-center justify-center font-display font-bold text-lg">
+                      <div
+                        className="w-10 h-10 rounded-md text-white flex items-center justify-center font-display font-bold text-lg shadow-sm"
+                        style={{ backgroundColor: getClassColor(entry.className) }}
+                      >
                         {entry.className[0]}
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h3 className="text-lg font-display font-bold">{entry.className}</h3>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                            {entry.edition}
+                          <span className="font-extrabold uppercase text-sm tracking-wide">{entry.className}</span>
+                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                            {entry.edition === '2024' ? '5.5e' : '2014'} • d{entry.hitDie}
                           </span>
-                          <span className="text-xs text-[var(--ddb-text-muted)]">Hit Die: d{entry.hitDie}</span>
                         </div>
-                        {entry.subclassName && (
-                          <p className="text-xs font-semibold text-[var(--ddb-red)]">{entry.subclassName}</p>
-                        )}
+                        <div className="text-xs text-[var(--ddb-text-muted)]">
+                          {entry.subclassName || def?.source || "Player's Handbook"}
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-2">
-                        <label className="text-xs font-bold uppercase text-[var(--ddb-text-muted)]">Level</label>
-                        <select
-                          value={entry.level}
-                          onChange={(e) => updateClassEntry(entry.id, { level: parseInt(e.target.value, 10) })}
-                          className="px-3 py-1.5 rounded-lg border font-bold text-sm"
-                          style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                        >
-                          {Array.from({ length: 20 }, (_, i) => i + 1).map((lvl) => (
-                            <option key={lvl} value={lvl}>
-                              Level {lvl}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      {character.classes.length > 1 && (
-                        <button
-                          onClick={() => removeClassEntry(entry.id)}
-                          className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 cursor-pointer"
-                          title="Remove class"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={entry.level}
+                        onChange={(e) => updateClassEntry(entry.id, { level: parseInt(e.target.value, 10) })}
+                        className="px-2.5 py-1.5 rounded border text-xs font-bold"
+                        style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                      >
+                        {Array.from({ length: 20 }, (_, i) => i + 1).map((lvl) => (
+                          <option key={lvl} value={lvl}>Level {lvl}</option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={() => removeClassEntry(entry.id)}
+                        className="p-1.5 rounded text-red-500 hover:bg-red-500/10 cursor-pointer"
+                        title="Remove class"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
 
                   {/* Subclass & Fighting Style */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {entry.level >= (def?.subclassLevel || 3) && (
                       <div>
-                        <label className="block text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
+                        <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
                           {def?.subclassTitle || 'Subclass'}
                         </label>
                         <select
                           value={entry.subclassName || ''}
                           onChange={(e) => updateClassEntry(entry.id, { subclassName: e.target.value || undefined })}
-                          className="w-full px-3 py-2 rounded-lg border text-sm font-medium"
+                          className="w-full px-2.5 py-1.5 rounded border text-xs font-semibold"
                           style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                         >
                           <option value="">-- Choose Subclass --</option>
                           {(def?.subclasses || []).map((sc) => (
-                            <option key={sc.id} value={sc.name}>
-                              {sc.name} ({sc.edition})
-                            </option>
+                            <option key={sc.id} value={sc.name}>{sc.name}</option>
                           ))}
                         </select>
                       </div>
                     )}
-
                     {['fighter', 'paladin', 'ranger'].some((n) => entry.className.toLowerCase().includes(n)) && (
                       <div>
-                        <label className="block text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
+                        <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
                           Fighting Style
                         </label>
                         <select
                           value={entry.fightingStyle || ''}
                           onChange={(e) => updateClassEntry(entry.id, { fightingStyle: e.target.value || undefined })}
-                          className="w-full px-3 py-2 rounded-lg border text-sm font-medium"
+                          className="w-full px-2.5 py-1.5 rounded border text-xs font-semibold"
                           style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                         >
                           <option value="">-- Choose Fighting Style --</option>
                           {FIGHTING_STYLES.map((fs) => (
-                            <option key={fs} value={fs}>
-                              {fs}
-                            </option>
+                            <option key={fs} value={fs}>{fs}</option>
                           ))}
                         </select>
                       </div>
                     )}
                   </div>
 
-                  {/* Class Skill Proficiencies */}
+                  {/* Class Skills */}
                   <div>
-                    <label className="block text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-1.5">
-                      Class Skill Proficiencies ({entry.chosenSkills.length} / {def?.skillCount || 2} chosen)
-                    </label>
+                    <div className="text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1.5">
+                      Proficiencies ({entry.chosenSkills.length} / {def?.skillCount || 2})
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(def?.skillChoices || SKILLS.map((s) => s.key)).map((sk) => {
                         const skDef = SKILLS.find((s) => s.key === sk);
@@ -576,10 +704,8 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                                 : [...entry.chosenSkills, sk];
                               updateClassEntry(entry.id, { chosenSkills: next });
                             }}
-                            className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition cursor-pointer ${
-                              selected
-                                ? 'bg-[var(--ddb-red)] text-white border-[var(--ddb-red)]'
-                                : 'border-[var(--ddb-border)] hover:border-[var(--ddb-red)]'
+                            className={`px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer ${
+                              selected ? 'bg-sky-600 text-white border-sky-600' : 'border-[var(--ddb-border)]'
                             }`}
                           >
                             {skDef?.label || sk}
@@ -589,55 +715,23 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                     </div>
                   </div>
 
-                  {/* Expertise (Rogue / Bard / Ranger) */}
-                  {['rogue', 'bard', 'ranger'].some((n) => entry.className.toLowerCase().includes(n)) && (
-                    <div>
-                      <label className="block text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-1.5">
-                        Expertise (Double Proficiency)
-                      </label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {SKILLS.map((sk) => {
-                          const selected = entry.chosenExpertise.includes(sk.key);
-                          return (
-                            <button
-                              key={sk.key}
-                              onClick={() => {
-                                const next = selected
-                                  ? entry.chosenExpertise.filter((x) => x !== sk.key)
-                                  : [...entry.chosenExpertise, sk.key];
-                                updateClassEntry(entry.id, { chosenExpertise: next });
-                              }}
-                              className={`px-2 py-0.5 rounded text-[11px] font-semibold border transition cursor-pointer ${
-                                selected
-                                  ? 'bg-amber-600 text-white border-amber-600'
-                                  : 'border-[var(--ddb-border)] text-[var(--ddb-text-muted)]'
-                              }`}
-                            >
-                              {sk.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ASI / Feat Levels */}
+                  {/* ASI / Feats */}
                   {asiLevels.length > 0 && (
                     <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
-                      <div className="text-xs font-bold uppercase text-[var(--ddb-red)]">
+                      <div className="text-[11px] font-bold uppercase text-sky-600 dark:text-sky-400">
                         Ability Score Improvements & Feats
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="space-y-2">
                         {asiLevels.map((lvl) => {
                           const choice = entry.asiChoices?.[lvl] || { type: 'asi', abilityBonuses: {} };
                           return (
                             <div
                               key={lvl}
-                              className="p-3 rounded-lg border space-y-2"
+                              className="p-2.5 rounded-lg border space-y-2"
                               style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                             >
                               <div className="flex items-center justify-between">
-                                <span className="text-xs font-bold">Level {lvl} Choice</span>
+                                <span className="text-xs font-bold">Level {lvl}</span>
                                 <div className="flex gap-1">
                                   {(['asi', 'feat'] as const).map((t) => (
                                     <button
@@ -650,8 +744,8 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                                           }
                                         })
                                       }
-                                      className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase cursor-pointer ${
-                                        choice.type === t ? 'bg-[var(--ddb-red)] text-white' : 'bg-black/10'
+                                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase cursor-pointer ${
+                                        choice.type === t ? 'bg-sky-600 text-white' : 'bg-black/10'
                                       }`}
                                     >
                                       {t}
@@ -666,18 +760,17 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                                       <div className="text-[10px] font-bold text-[var(--ddb-text-muted)]">{ab.short}</div>
                                       <select
                                         value={choice.abilityBonuses?.[ab.key] || 0}
-                                        onChange={(e) => {
-                                          const val = parseInt(e.target.value, 10);
+                                        onChange={(e) =>
                                           updateClassEntry(entry.id, {
                                             asiChoices: {
                                               ...entry.asiChoices,
                                               [lvl]: {
                                                 ...choice,
-                                                abilityBonuses: { ...choice.abilityBonuses, [ab.key]: val }
+                                                abilityBonuses: { ...choice.abilityBonuses, [ab.key]: parseInt(e.target.value, 10) }
                                               }
                                             }
-                                          });
-                                        }}
+                                          })
+                                        }
                                         className="w-full text-center text-xs font-bold rounded border py-0.5"
                                         style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
                                       >
@@ -708,11 +801,9 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                                   className="w-full px-2.5 py-1.5 rounded border text-xs font-semibold"
                                   style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
                                 >
-                                  <option value="">-- Choose Feat --</option>
+                                  <option value="">-- Choose Feat ({catalog.feats.length} available) --</option>
                                   {catalog.feats.map((f) => (
-                                    <option key={f.id} value={f.name}>
-                                      {f.name} ({f.edition})
-                                    </option>
+                                    <option key={f.id} value={f.name}>{f.name} ({f.edition})</option>
                                   ))}
                                 </select>
                               )}
@@ -726,360 +817,701 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
               );
             })}
 
-            {/* Class Browser */}
-            {showAddClass && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[220px]">
-                    <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--ddb-text-muted)]" />
-                    <input
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Search classes (2024 & 2014)..."
-                      className="w-full pl-9 pr-3 py-2 rounded-lg border text-sm"
-                      style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-                    />
-                  </div>
-                  {(['all', '2024', '2014'] as const).map((ed) => (
-                    <button
-                      key={ed}
-                      onClick={() => setEditionFilter(ed)}
-                      className={`px-3 py-2 rounded-lg border text-xs font-bold uppercase cursor-pointer ${
-                        editionFilter === ed ? 'bg-[var(--ddb-red)] text-white border-[var(--ddb-red)]' : 'border-[var(--ddb-border)]'
-                      }`}
-                    >
-                      {ed}
-                    </button>
-                  ))}
+            {/* D&D Beyond Vertical Row Class Selector */}
+            {(showAddClassBrowser || character.classes.length === 0) && (
+              <div className="space-y-4">
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--ddb-text-muted)]" />
+                  <input
+                    value={classSearch}
+                    onChange={(e) => setClassSearch(e.target.value)}
+                    placeholder="Search..."
+                    className="w-full pl-9 pr-3 py-2 rounded border text-sm"
+                    style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                  />
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {filterByEdition(catalog.classes).map((cls) => (
-                    <div
-                      key={cls.id}
-                      className="p-4 rounded-xl border flex flex-col justify-between gap-3 hover:border-[var(--ddb-red)] transition"
-                      style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                <div className="flex justify-end gap-3 text-[10px] font-bold uppercase tracking-wider text-[var(--ddb-text-muted)]">
+                  <button
+                    onClick={() => setOpenGroups((p) => ({ ...p, class2024: false, classLegacy: false }))}
+                    className="hover:text-[var(--ddb-text)] cursor-pointer"
+                  >
+                    COLLAPSE ALL
+                  </button>
+                  <button
+                    onClick={() => setOpenGroups((p) => ({ ...p, class2024: true, classLegacy: true }))}
+                    className="hover:text-[var(--ddb-text)] cursor-pointer"
+                  >
+                    EXPAND ALL
+                  </button>
+                </div>
+
+                {/* 5.5e Core Rules Group */}
+                <div className="space-y-2">
+                  <button
+                    onClick={() => toggleGroup('class2024')}
+                    className="w-full flex items-center justify-between text-left py-1 cursor-pointer"
+                  >
+                    <div>
+                      <div className="font-bold text-base">5.5e Core Rules</div>
+                      <div className="text-xs text-[var(--ddb-text-muted)]">
+                        Character options from the 5.5e Player&apos;s Handbook, Dungeon Master&apos;s Guide, and D&amp;D Beyond Basic Rules.
+                      </div>
+                    </div>
+                    {openGroups.class2024 ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+                  </button>
+                  {openGroups.class2024 && (
+                    <div className="space-y-2">
+                      {classes2024.map((cls) => (
+                        <button
+                          key={cls.id}
+                          onClick={() => addClassToCharacter(cls)}
+                          className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border hover:border-sky-500 transition text-left cursor-pointer shadow-2xs"
+                          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {cls.iconUrl ? (
+                              <img src={cls.iconUrl} alt={cls.name} className="w-9 h-9 rounded object-cover shrink-0" />
+                            ) : (
+                              <div
+                                className="w-9 h-9 rounded text-white flex items-center justify-center font-display font-bold text-base shrink-0"
+                                style={{ backgroundColor: getClassColor(cls.name) }}
+                              >
+                                {cls.name[0]}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-extrabold uppercase text-xs sm:text-sm tracking-wide truncate">
+                                {cls.name}
+                              </div>
+                              <div className="text-[11px] text-[var(--ddb-text-muted)]">
+                                Player&apos;s Handbook (2024) • d{cls.hitDie}
+                              </div>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-5 h-5 text-sky-500 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2014 Legacy / Expanded Group */}
+                {classesLegacy.length > 0 && (
+                  <div className="space-y-2 pt-2">
+                    <button
+                      onClick={() => toggleGroup('classLegacy')}
+                      className="w-full flex items-center justify-between text-left py-1 cursor-pointer"
                     >
                       <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <h4 className="font-display font-bold text-base">{cls.name}</h4>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                            {cls.edition} • d{cls.hitDie}
-                          </span>
+                        <div className="font-bold text-base">2014 Legacy &amp; Expanded Rules</div>
+                        <div className="text-xs text-[var(--ddb-text-muted)]">
+                          Classic 5e classes, Artificer, Blood Hunter, and synced D&amp;D Beyond sourcebooks.
                         </div>
-                        <p className="text-xs text-[var(--ddb-text-muted)] mt-1.5 line-clamp-3">
-                          {cls.description}
-                        </p>
                       </div>
-                      <button
-                        onClick={() => addClassToCharacter(cls)}
-                        className="w-full py-2 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
-                      >
-                        Add {cls.name}
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                      {openGroups.classLegacy ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+                    </button>
+                    {openGroups.classLegacy && (
+                      <div className="space-y-2">
+                        {classesLegacy.map((cls) => (
+                          <button
+                            key={cls.id}
+                            onClick={() => addClassToCharacter(cls)}
+                            className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border hover:border-sky-500 transition text-left cursor-pointer shadow-2xs"
+                            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {cls.iconUrl ? (
+                                <img src={cls.iconUrl} alt={cls.name} className="w-9 h-9 rounded object-cover shrink-0" />
+                              ) : (
+                                <div
+                                  className="w-9 h-9 rounded text-white flex items-center justify-center font-display font-bold text-base shrink-0"
+                                  style={{ backgroundColor: getClassColor(cls.name) }}
+                                >
+                                  {cls.name[0]}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-extrabold uppercase text-xs sm:text-sm tracking-wide truncate">
+                                  {cls.name}
+                                </div>
+                                <div className="text-[11px] text-[var(--ddb-text-muted)]">
+                                  {cls.source} • d{cls.hitDie}
+                                </div>
+                              </div>
+                            </div>
+                            <ChevronRight className="w-5 h-5 text-sky-500 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
         )}
 
-        {/* STEP 3: BACKGROUND */}
-        {step === 'background' && (
+        {/* ============================================================ */}
+        {/* 2. BACKGROUND (Matches Screenshot 2) */}
+        {/* ============================================================ */}
+        {tab === 'background' && (
           <div className="space-y-5">
             <div>
-              <h1 className="text-2xl font-display font-bold">Choose Background</h1>
-              <p className="text-sm text-[var(--ddb-text-muted)]">
-                Selected: <strong>{character.backgroundName || 'None'}</strong>
-                {character.backgroundOriginFeatName && <> • Origin Feat: <strong>{character.backgroundOriginFeatName}</strong></>}
+              <h1 className="text-2xl font-display font-bold">Choose Origin: Background</h1>
+              <p className="text-xs text-[var(--ddb-text-muted)] mt-1">
+                Choose from {catalog.backgrounds.length} synced backgrounds or sync more via Cobalt in Settings.
               </p>
             </div>
 
-            {/* 2024 Background Ability Score Bonuses */}
-            <div
-              className="p-4 rounded-xl border"
-              style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-            >
-              <div className="text-xs font-bold uppercase text-[var(--ddb-red)] mb-2">
-                Background Ability Score Increases (+2/+1 or +1/+1/+1)
-              </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {ABILITIES.map((ab) => (
-                  <div key={ab.key} className="text-center">
-                    <label className="block text-[11px] font-bold text-[var(--ddb-text-muted)] mb-1">{ab.short}</label>
-                    <select
-                      value={character.backgroundAbilityBonuses?.[ab.key] || 0}
-                      onChange={(e) =>
-                        onChange({
-                          ...character,
-                          backgroundAbilityBonuses: {
-                            ...character.backgroundAbilityBonuses,
-                            [ab.key]: parseInt(e.target.value, 10)
-                          }
-                        })
-                      }
-                      className="w-full py-1.5 rounded-lg border text-center text-sm font-bold"
-                      style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                    >
-                      <option value={0}>0</option>
-                      <option value={1}>+1</option>
-                      <option value={2}>+2</option>
-                    </select>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--ddb-text-muted)]" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search backgrounds..."
-                className="w-full pl-9 pr-3 py-2 rounded-lg border text-sm"
+            <div className="space-y-3">
+              <select
+                value={character.backgroundName || ''}
+                onChange={(e) => {
+                  const bg = catalog.backgrounds.find((b) => b.name === e.target.value);
+                  if (!bg) return;
+                  onChange({
+                    ...character,
+                    backgroundId: bg.id,
+                    backgroundName: bg.name,
+                    backgroundEdition: bg.edition,
+                    backgroundSkills: bg.skills,
+                    backgroundTools: bg.tools,
+                    backgroundOriginFeatName: bg.originFeatName,
+                    backgroundFeature: bg.featureName
+                      ? { name: bg.featureName, description: bg.featureDescription || '' }
+                      : undefined,
+                    toolProficiencies: Array.from(new Set([...character.toolProficiencies, ...bg.tools]))
+                  });
+                }}
+                className="w-full max-w-md px-3 py-2 rounded border text-sm font-medium"
                 style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-              />
-            </div>
+              >
+                <option value="">-- Choose an Option --</option>
+                {catalog.backgrounds
+                  .slice()
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((bg) => (
+                    <option key={bg.id} value={bg.name}>
+                      {bg.name} ({bg.edition === '2024' ? '5.5e' : 'Legacy'})
+                    </option>
+                  ))}
+              </select>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filterByEdition(catalog.backgrounds).map((bg) => {
-                const selected = character.backgroundName === bg.name;
-                return (
-                  <div
-                    key={bg.id}
-                    className={`p-4 rounded-xl border flex flex-col justify-between gap-3 transition ${
-                      selected ? 'ring-2 ring-[var(--ddb-red)] border-[var(--ddb-red)]' : ''
-                    }`}
-                    style={{ backgroundColor: 'var(--ddb-surface)', borderColor: selected ? undefined : 'var(--ddb-border)' }}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="font-display font-bold text-base">{bg.name}</h4>
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                          {bg.edition}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--ddb-text-muted)] mt-1 line-clamp-3">{bg.description}</p>
-                      <div className="mt-2 space-y-1 text-[11px]">
-                        {bg.skills.length > 0 && (
-                          <div><strong>Skills:</strong> {bg.skills.join(', ')}</div>
-                        )}
-                        {bg.originFeatName && (
-                          <div><strong>Origin Feat:</strong> {bg.originFeatName}</div>
-                        )}
-                      </div>
+              {selectedBgObj && (
+                <div
+                  className="p-4 rounded-lg border space-y-3 text-xs"
+                  style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                >
+                  <div className="font-bold text-sm">{selectedBgObj.name}</div>
+                  <p className="text-[var(--ddb-text-muted)] leading-relaxed">{selectedBgObj.description}</p>
+                  <div className="flex flex-wrap gap-3 pt-1">
+                    {selectedBgObj.skills.length > 0 && (
+                      <span><strong>Skills:</strong> {selectedBgObj.skills.join(', ')}</span>
+                    )}
+                    {selectedBgObj.originFeatName && (
+                      <span><strong>Origin Feat:</strong> {selectedBgObj.originFeatName}</span>
+                    )}
+                  </div>
+                  <div className="pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+                    <div className="text-[11px] font-bold uppercase text-sky-600 dark:text-sky-400 mb-1.5">
+                      Background Ability Score Bonuses (+2/+1 or +1/+1/+1)
                     </div>
-                    <button
-                      onClick={() =>
-                        onChange({
-                          ...character,
-                          backgroundId: bg.id,
-                          backgroundName: bg.name,
-                          backgroundEdition: bg.edition,
-                          backgroundSkills: bg.skills,
-                          backgroundTools: bg.tools,
-                          backgroundOriginFeatName: bg.originFeatName,
-                          backgroundFeature: bg.featureName
-                            ? { name: bg.featureName, description: bg.featureDescription || '' }
-                            : undefined,
-                          toolProficiencies: Array.from(new Set([...character.toolProficiencies, ...bg.tools]))
-                        })
-                      }
-                      className={`w-full py-2 rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer ${
-                        selected
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white'
-                      }`}
-                    >
-                      {selected ? 'Selected' : `Choose ${bg.name}`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* STEP 4: SPECIES / RACE */}
-        {step === 'species' && (
-          <div className="space-y-5">
-            <div>
-              <h1 className="text-2xl font-display font-bold">Choose Species / Race</h1>
-              <p className="text-sm text-[var(--ddb-text-muted)]">
-                Selected: <strong>{character.speciesName}</strong> • Size: <strong>{character.speciesSize}</strong> • Speed:{' '}
-                <strong>{character.speciesSpeed} ft.</strong>
-                {character.speciesDarkvision > 0 && <> • Darkvision: <strong>{character.speciesDarkvision} ft.</strong></>}
-              </p>
-            </div>
-
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--ddb-text-muted)]" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search species & races (2024 & 2014)..."
-                className="w-full pl-9 pr-3 py-2 rounded-lg border text-sm"
-                style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filterByEdition(catalog.species).map((sp) => {
-                const selected = character.speciesName === sp.name;
-                return (
-                  <div
-                    key={sp.id}
-                    className={`p-4 rounded-xl border flex flex-col justify-between gap-3 transition ${
-                      selected ? 'ring-2 ring-[var(--ddb-red)] border-[var(--ddb-red)]' : ''
-                    }`}
-                    style={{ backgroundColor: 'var(--ddb-surface)', borderColor: selected ? undefined : 'var(--ddb-border)' }}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="font-display font-bold text-base">{sp.name}</h4>
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                          {sp.edition}
-                        </span>
-                      </div>
-                      <div className="text-[11px] font-semibold text-[var(--ddb-text-muted)] mt-0.5">
-                        {sp.size} • {sp.speed} ft.{sp.darkvision ? ` • Darkvision ${sp.darkvision} ft.` : ''}
-                      </div>
-                      <p className="text-xs text-[var(--ddb-text-muted)] mt-1.5 line-clamp-3">{sp.description}</p>
-                      {sp.traits.length > 0 && (
-                        <div className="flex flex-wrap gap-1 mt-2">
-                          {sp.traits.slice(0, 4).map((t) => (
-                            <span
-                              key={t.name}
-                              className="text-[10px] px-1.5 py-0.5 rounded border"
-                              style={{ borderColor: 'var(--ddb-border)' }}
-                            >
-                              {t.name}
-                            </span>
-                          ))}
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      {ABILITIES.map((ab) => (
+                        <div key={ab.key} className="text-center">
+                          <label className="block text-[10px] font-bold text-[var(--ddb-text-muted)]">{ab.short}</label>
+                          <select
+                            value={character.backgroundAbilityBonuses?.[ab.key] || 0}
+                            onChange={(e) =>
+                              onChange({
+                                ...character,
+                                backgroundAbilityBonuses: {
+                                  ...character.backgroundAbilityBonuses,
+                                  [ab.key]: parseInt(e.target.value, 10)
+                                }
+                              })
+                            }
+                            className="w-full py-1 rounded border text-center font-bold"
+                            style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                          >
+                            <option value={0}>0</option>
+                            <option value={1}>+1</option>
+                            <option value={2}>+2</option>
+                          </select>
                         </div>
-                      )}
+                      ))}
                     </div>
-                    <button
-                      onClick={() =>
-                        onChange({
-                          ...character,
-                          speciesId: sp.id,
-                          speciesName: sp.name,
-                          speciesEdition: sp.edition,
-                          speciesSize: sp.size,
-                          speciesSpeed: sp.speed,
-                          speciesDarkvision: sp.darkvision,
-                          speciesAbilityBonuses: sp.abilityBonuses || {},
-                          speciesLanguages: sp.languages,
-                          languages: Array.from(new Set([...character.languages, ...sp.languages])),
-                          speciesTraits: sp.traits.map((t, i) => ({
-                            id: `sp-trait-${i}-${t.name}`,
-                            name: t.name,
-                            sourceType: 'species',
-                            sourceName: sp.name,
-                            snippet: t.snippet,
-                            description: t.description
-                          }))
-                        })
-                      }
-                      className={`w-full py-2 rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer ${
-                        selected
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white'
-                      }`}
-                    >
-                      {selected ? 'Selected' : `Choose ${sp.name}`}
-                    </button>
                   </div>
-                );
-              })}
+                </div>
+              )}
+            </div>
+
+            {/* Exact 4 Collapsible Accordions from Screenshot 2 */}
+            <div className="space-y-2.5 pt-2">
+              {/* 1. Character Details */}
+              <div className="rounded-lg border overflow-hidden" style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}>
+                <button
+                  onClick={() => toggleGroup('bgDetails')}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                >
+                  <div>
+                    <div className="font-bold text-sm">Character Details</div>
+                    <div className="text-[11px] text-[var(--ddb-text-muted)]">Alignment · Faith · Lifestyle</div>
+                  </div>
+                  {openGroups.bgDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openGroups.bgDetails && (
+                  <div className="px-4 pb-4 pt-2 border-t grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs" style={{ borderColor: 'var(--ddb-border)' }}>
+                    {(['alignment', 'faith', 'lifestyle'] as const).map((field) => (
+                      <div key={field}>
+                        <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">{field}</label>
+                        <input
+                          value={character.description[field]}
+                          onChange={(e) => onChange({ ...character, description: { ...character.description, [field]: e.target.value } })}
+                          className="w-full px-2.5 py-1.5 rounded border bg-transparent"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Physical Characteristics */}
+              <div className="rounded-lg border overflow-hidden" style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}>
+                <button
+                  onClick={() => toggleGroup('bgPhysical')}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                >
+                  <div>
+                    <div className="font-bold text-sm">Physical Characteristics</div>
+                    <div className="text-[11px] text-[var(--ddb-text-muted)]">Hair · Skin · Eyes · Height · Weight · Age · Gender</div>
+                  </div>
+                  {openGroups.bgPhysical ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openGroups.bgPhysical && (
+                  <div className="px-4 pb-4 pt-2 border-t grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs" style={{ borderColor: 'var(--ddb-border)' }}>
+                    {(['hair', 'skin', 'eyes', 'height', 'weight', 'age', 'gender'] as const).map((field) => (
+                      <div key={field}>
+                        <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">{field}</label>
+                        <input
+                          value={character.description[field]}
+                          onChange={(e) => onChange({ ...character, description: { ...character.description, [field]: e.target.value } })}
+                          className="w-full px-2.5 py-1.5 rounded border bg-transparent"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Personal Characteristics */}
+              <div className="rounded-lg border overflow-hidden" style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}>
+                <button
+                  onClick={() => toggleGroup('bgPersonal')}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                >
+                  <div>
+                    <div className="font-bold text-sm">Personal Characteristics</div>
+                    <div className="text-[11px] text-[var(--ddb-text-muted)]">Personality · Ideals · Bonds · Flaws</div>
+                  </div>
+                  {openGroups.bgPersonal ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openGroups.bgPersonal && (
+                  <div className="px-4 pb-4 pt-2 border-t space-y-2.5 text-xs" style={{ borderColor: 'var(--ddb-border)' }}>
+                    {(
+                      [
+                        ['personalityTraits', 'Personality Traits'],
+                        ['ideals', 'Ideals'],
+                        ['bonds', 'Bonds'],
+                        ['flaws', 'Flaws']
+                      ] as const
+                    ).map(([field, label]) => (
+                      <div key={field}>
+                        <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">{label}</label>
+                        <textarea
+                          rows={2}
+                          value={character.description[field]}
+                          onChange={(e) => onChange({ ...character, description: { ...character.description, [field]: e.target.value } })}
+                          className="w-full px-2.5 py-1.5 rounded border bg-transparent"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Notes */}
+              <div className="rounded-lg border overflow-hidden" style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}>
+                <button
+                  onClick={() => toggleGroup('bgNotes')}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                >
+                  <div>
+                    <div className="font-bold text-sm">Notes</div>
+                    <div className="text-[11px] text-[var(--ddb-text-muted)]">Organizations · Allies · Enemies · Backstory · Other</div>
+                  </div>
+                  {openGroups.bgNotes ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openGroups.bgNotes && (
+                  <div className="px-4 pb-4 pt-2 border-t space-y-2.5 text-xs" style={{ borderColor: 'var(--ddb-border)' }}>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">Backstory</label>
+                      <textarea
+                        rows={3}
+                        value={character.description.backstory}
+                        onChange={(e) => onChange({ ...character, description: { ...character.description, backstory: e.target.value } })}
+                        className="w-full px-2.5 py-1.5 rounded border bg-transparent"
+                        style={{ borderColor: 'var(--ddb-border)' }}
+                      />
+                    </div>
+                    {(['organizations', 'allies', 'enemies', 'other'] as const).map((field) => (
+                      <div key={field}>
+                        <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">{field}</label>
+                        <textarea
+                          rows={2}
+                          value={character.notes[field]}
+                          onChange={(e) => onChange({ ...character, notes: { ...character.notes, [field]: e.target.value } })}
+                          className="w-full px-2.5 py-1.5 rounded border bg-transparent"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
 
-        {/* STEP 5: ABILITY SCORES */}
-        {step === 'abilities' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-2xl font-display font-bold">Ability Scores</h1>
-                <p className="text-sm text-[var(--ddb-text-muted)]">
-                  Choose Standard Array, 27-Point Buy, or Manual / Rolled 4d6 drop lowest.
-                </p>
+        {/* ============================================================ */}
+        {/* 3. SPECIES (Matches Screenshot 3) */}
+        {/* ============================================================ */}
+        {tab === 'species' && (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-2xl font-display font-bold">Choose Origin: Species</h1>
+              <p className="text-xs text-[var(--ddb-text-muted)] mt-0.5">
+                Selected: <strong className="text-[var(--ddb-text)]">{character.speciesName}</strong> ({character.speciesSize}, {character.speciesSpeed} ft.
+                {character.speciesDarkvision > 0 ? `, Darkvision ${character.speciesDarkvision} ft.` : ''})
+              </p>
+            </div>
+
+            {/* Filter Species Source(s) + Show Legacy Content Switch */}
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex-1 min-w-[200px]">
+                <label className="block text-xs font-bold mb-1">Filter Species Source(s)</label>
+                <select
+                  value={speciesSourceFilter}
+                  onChange={(e) => setSpeciesSourceFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded border text-xs font-medium"
+                  style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                >
+                  <option value="all">-- All Sources --</option>
+                  {speciesSources.map((src) => (
+                    <option key={src} value={src}>{src}</option>
+                  ))}
+                </select>
               </div>
-              <div className="flex items-center gap-2">
-                {(['standard', 'pointBuy', 'manual'] as const).map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => {
-                      if (m === 'pointBuy') {
-                        onChange({
-                          ...character,
-                          abilityMethod: 'pointBuy',
-                          baseAbilities: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }
-                        });
-                      } else if (m === 'standard') {
-                        onChange({
-                          ...character,
-                          abilityMethod: 'standard',
-                          baseAbilities: { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }
-                        });
-                      } else {
-                        onChange({ ...character, abilityMethod: 'manual' });
-                      }
-                    }}
-                    className={`px-3 py-2 rounded-lg border text-xs font-bold uppercase cursor-pointer ${
-                      character.abilityMethod === m
-                        ? 'bg-[var(--ddb-red)] text-white border-[var(--ddb-red)]'
-                        : 'border-[var(--ddb-border)]'
-                    }`}
-                  >
-                    {m === 'standard' ? 'Standard Array' : m === 'pointBuy' ? 'Point Buy' : 'Manual / Rolled'}
-                  </button>
-                ))}
+
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer pb-2">
+                <input
+                  type="checkbox"
+                  checked={showLegacySpecies}
+                  onChange={(e) => setShowLegacySpecies(e.target.checked)}
+                  className="accent-[var(--ddb-red)] w-4 h-4"
+                />
+                Show Legacy Content
+              </label>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--ddb-text-muted)]" />
+              <input
+                value={speciesSearch}
+                onChange={(e) => setSpeciesSearch(e.target.value)}
+                placeholder="Search..."
+                className="w-full pl-9 pr-3 py-2 rounded border text-sm"
+                style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+              />
+            </div>
+
+            <div className="flex justify-end gap-3 text-[10px] font-bold uppercase tracking-wider text-[var(--ddb-text-muted)]">
+              <button
+                onClick={() => setOpenGroups((p) => ({ ...p, species2024: false, speciesLegacy: false }))}
+                className="hover:text-[var(--ddb-text)] cursor-pointer"
+              >
+                COLLAPSE ALL
+              </button>
+              <button
+                onClick={() => setOpenGroups((p) => ({ ...p, species2024: true, speciesLegacy: true }))}
+                className="hover:text-[var(--ddb-text)] cursor-pointer"
+              >
+                EXPAND ALL
+              </button>
+            </div>
+
+            {/* 5.5e Core Rules Species */}
+            <div className="space-y-2">
+              <button
+                onClick={() => toggleGroup('species2024')}
+                className="w-full flex items-center justify-between text-left py-1 cursor-pointer"
+              >
+                <div>
+                  <div className="font-bold text-base">5.5e Core Rules</div>
+                  <div className="text-xs text-[var(--ddb-text-muted)]">
+                    Species from the 5.5e Player&apos;s Handbook and synced 2024 rules ({species2024.length}).
+                  </div>
+                </div>
+                {openGroups.species2024 ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+
+              {openGroups.species2024 && (
+                <div className="space-y-2">
+                  {species2024.map((sp) => {
+                    const selected = character.speciesName === sp.name;
+                    return (
+                      <button
+                        key={sp.id}
+                        onClick={() =>
+                          onChange({
+                            ...character,
+                            speciesId: sp.id,
+                            speciesName: sp.name,
+                            speciesEdition: sp.edition,
+                            speciesSize: sp.size,
+                            speciesSpeed: sp.speed,
+                            speciesDarkvision: sp.darkvision,
+                            speciesAbilityBonuses: sp.abilityBonuses || {},
+                            speciesLanguages: sp.languages,
+                            languages: Array.from(new Set([...character.languages, ...sp.languages])),
+                            speciesTraits: sp.traits.map((t, i) => ({
+                              id: `sp-trait-${i}-${t.name}`,
+                              name: t.name,
+                              sourceType: 'species',
+                              sourceName: sp.name,
+                              snippet: t.snippet,
+                              description: t.description
+                            }))
+                          })
+                        }
+                        className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border transition text-left cursor-pointer ${
+                          selected ? 'ring-2 ring-sky-500 border-sky-500' : 'hover:border-sky-500'
+                        }`}
+                        style={{ backgroundColor: 'var(--ddb-surface)', borderColor: selected ? undefined : 'var(--ddb-border)' }}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {sp.avatarUrl ? (
+                            <img src={sp.avatarUrl} alt={sp.name} className="w-9 h-9 rounded object-cover shrink-0" />
+                          ) : (
+                            <div className="w-9 h-9 rounded bg-slate-700 text-white flex items-center justify-center font-display font-bold shrink-0">
+                              {sp.name[0]}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-extrabold uppercase text-xs sm:text-sm tracking-wide truncate">
+                              {sp.name}
+                            </div>
+                            <div className="text-[11px] text-[var(--ddb-text-muted)]">
+                              {sp.source} • {sp.size} • {sp.speed} ft.
+                            </div>
+                          </div>
+                        </div>
+                        {selected ? (
+                          <Check className="w-5 h-5 text-emerald-500 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-5 h-5 text-sky-500 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Legacy / Expanded Species */}
+            {showLegacySpecies && speciesLegacy.length > 0 && (
+              <div className="space-y-2 pt-2">
+                <button
+                  onClick={() => toggleGroup('speciesLegacy')}
+                  className="w-full flex items-center justify-between text-left py-1 cursor-pointer"
+                >
+                  <div>
+                    <div className="font-bold text-base">Legacy &amp; Expanded Species / Races</div>
+                    <div className="text-xs text-[var(--ddb-text-muted)]">
+                      All Cobalt-synced 2014 &amp; expansion races ({speciesLegacy.length}).
+                    </div>
+                  </div>
+                  {openGroups.speciesLegacy ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openGroups.speciesLegacy && (
+                  <div className="space-y-2">
+                    {speciesLegacy.map((sp) => {
+                      const selected = character.speciesName === sp.name;
+                      return (
+                        <button
+                          key={sp.id}
+                          onClick={() =>
+                            onChange({
+                              ...character,
+                              speciesId: sp.id,
+                              speciesName: sp.name,
+                              speciesEdition: sp.edition,
+                              speciesSize: sp.size,
+                              speciesSpeed: sp.speed,
+                              speciesDarkvision: sp.darkvision,
+                              speciesAbilityBonuses: sp.abilityBonuses || {},
+                              speciesLanguages: sp.languages,
+                              languages: Array.from(new Set([...character.languages, ...sp.languages])),
+                              speciesTraits: sp.traits.map((t, i) => ({
+                                id: `sp-trait-${i}-${t.name}`,
+                                name: t.name,
+                                sourceType: 'species',
+                                sourceName: sp.name,
+                                snippet: t.snippet,
+                                description: t.description
+                              }))
+                            })
+                          }
+                          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border transition text-left cursor-pointer ${
+                            selected ? 'ring-2 ring-sky-500 border-sky-500' : 'hover:border-sky-500'
+                          }`}
+                          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: selected ? undefined : 'var(--ddb-border)' }}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {sp.avatarUrl ? (
+                              <img src={sp.avatarUrl} alt={sp.name} className="w-9 h-9 rounded object-cover shrink-0" />
+                            ) : (
+                              <div className="w-9 h-9 rounded bg-amber-800 text-white flex items-center justify-center font-display font-bold shrink-0">
+                                {sp.name[0]}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-extrabold uppercase text-xs sm:text-sm tracking-wide truncate">
+                                {sp.name}
+                              </div>
+                              <div className="text-[11px] text-[var(--ddb-text-muted)]">
+                                {sp.source} • {sp.size} • {sp.speed} ft.
+                              </div>
+                            </div>
+                          </div>
+                          {selected ? (
+                            <Check className="w-5 h-5 text-emerald-500 shrink-0" />
+                          ) : (
+                            <ChevronRight className="w-5 h-5 text-sky-500 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ============================================================ */}
+        {/* 4. ABILITIES (Matches Screenshot 4 — Exact 3×2 Score Calculations Grid) */}
+        {/* ============================================================ */}
+        {tab === 'abilities' && (
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <h1 className="text-2xl font-display font-bold">Ability Scores</h1>
+              <div className="flex flex-wrap items-center gap-3">
+                <select
+                  value={character.abilityMethod}
+                  onChange={(e) => {
+                    const m = e.target.value as 'standard' | 'pointBuy' | 'manual';
+                    if (m === 'pointBuy') {
+                      onChange({
+                        ...character,
+                        abilityMethod: 'pointBuy',
+                        baseAbilities: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }
+                      });
+                    } else if (m === 'standard') {
+                      onChange({
+                        ...character,
+                        abilityMethod: 'standard',
+                        baseAbilities: { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }
+                      });
+                    } else {
+                      onChange({ ...character, abilityMethod: 'manual' });
+                    }
+                  }}
+                  className="px-3 py-2 rounded border text-sm font-medium min-w-[240px]"
+                  style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                >
+                  <option value="standard">Standard Array (15, 14, 13, 12, 10, 8)</option>
+                  <option value="pointBuy">Point Buy (27 Points)</option>
+                  <option value="manual">Manual / Rolled</option>
+                </select>
+
                 {character.abilityMethod === 'manual' && (
                   <button
                     onClick={roll4d6DropLowest}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold uppercase cursor-pointer"
                   >
                     <Dices className="w-4 h-4" /> Roll 4d6 Drop Lowest
                   </button>
                 )}
+
+                {character.abilityMethod === 'pointBuy' && (
+                  <span
+                    className={`text-xs font-bold px-3 py-1.5 rounded border ${
+                      27 - getPointBuySpent(character.baseAbilities) < 0 ? 'text-red-500 border-red-400' : 'text-emerald-600 border-emerald-400'
+                    }`}
+                  >
+                    Points Remaining: {27 - getPointBuySpent(character.baseAbilities)} / 27
+                  </span>
+                )}
               </div>
             </div>
 
-            {character.abilityMethod === 'pointBuy' && (
-              <div
-                className="p-3 rounded-lg border flex items-center justify-between text-sm font-bold"
-                style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-              >
-                <span>Point Buy Budget</span>
-                <span className={27 - getPointBuySpent(character.baseAbilities) < 0 ? 'text-red-500' : 'text-emerald-600'}>
-                  {27 - getPointBuySpent(character.baseAbilities)} / 27 points remaining
-                </span>
-              </div>
-            )}
+            <div>
+              <h2 className="text-lg font-bold">Score Calculations</h2>
+              <p className="text-xs text-[var(--ddb-text-muted)] mt-0.5">
+                Calculations, including the base scores you set above and any modifiers, are found below. You can also override any automatic calculations or modify them under each ability summary.
+              </p>
+            </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            {/* EXACT 3x2 D&D BEYOND SCORE CALCULATIONS GRID */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {ABILITIES.map((ab) => {
                 const comp = computed.abilities[ab.key];
                 const base = character.baseAbilities[ab.key];
+                const autoBonus =
+                  (character.speciesAbilityBonuses?.[ab.key] || 0) +
+                  (character.backgroundAbilityBonuses?.[ab.key] || 0);
+                const stackingBonus = comp.breakdown
+                  .slice(1)
+                  .reduce((s, b) => s + b.value, 0) - autoBonus - (character.abilityBonusesManual?.[ab.key] || 0);
+
                 return (
                   <div
                     key={ab.key}
-                    className="p-4 rounded-xl border flex flex-col items-center gap-2 text-center"
+                    className="rounded-md border overflow-hidden shadow-xs text-xs"
                     style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
                   >
-                    <div className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">
+                    {/* Dark Header Bar */}
+                    <div className="bg-[#1b2228] text-white px-3 py-2 font-extrabold uppercase tracking-wider text-xs">
                       {ab.label}
                     </div>
-                    <div className="text-3xl font-extrabold">{formatSigned(comp.modifier)}</div>
-                    <div className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-black/10 dark:bg-white/10">
-                      Total: {comp.total}
+
+                    {/* Blue-tinted Total Score & Modifier rows */}
+                    <div className="grid grid-cols-2 border-b" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <div className="px-3 py-1.5 font-bold bg-sky-500/20 text-[var(--ddb-text)]">Total Score</div>
+                      <div className="px-3 py-1.5 font-extrabold text-center bg-sky-500/15">{comp.total}</div>
+                    </div>
+                    <div className="grid grid-cols-2 border-b" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <div className="px-3 py-1.5 font-bold bg-sky-500/20 text-[var(--ddb-text)]">Modifier</div>
+                      <div className="px-3 py-1.5 font-extrabold text-center bg-sky-500/15">{formatSigned(comp.modifier)}</div>
                     </div>
 
-                    <div className="w-full pt-2 border-t space-y-1.5 text-xs" style={{ borderColor: 'var(--ddb-border)' }}>
-                      <label className="block text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Base</label>
+                    {/* Base Score selector */}
+                    <div className="grid grid-cols-2 items-center border-b px-3 py-1.5" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <span className="font-semibold">Base Score</span>
                       {character.abilityMethod === 'standard' ? (
                         <select
                           value={base}
@@ -1089,13 +1521,11 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                               baseAbilities: { ...character.baseAbilities, [ab.key]: parseInt(e.target.value, 10) }
                             })
                           }
-                          className="w-full py-1 px-2 rounded border text-center font-bold"
+                          className="w-full py-0.5 px-1 rounded border text-center font-bold"
                           style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                         >
                           {STANDARD_ARRAY.map((v) => (
-                            <option key={v} value={v}>
-                              {v}
-                            </option>
+                            <option key={v} value={v}>{v}</option>
                           ))}
                         </select>
                       ) : character.abilityMethod === 'pointBuy' ? (
@@ -1107,13 +1537,11 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                               baseAbilities: { ...character.baseAbilities, [ab.key]: parseInt(e.target.value, 10) }
                             })
                           }
-                          className="w-full py-1 px-2 rounded border text-center font-bold"
+                          className="w-full py-0.5 px-1 rounded border text-center font-bold"
                           style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                         >
                           {Object.entries(POINT_BUY_COSTS).map(([score, cost]) => (
-                            <option key={score} value={score}>
-                              {score} ({cost} pts)
-                            </option>
+                            <option key={score} value={score}>{score} ({cost}pt)</option>
                           ))}
                         </select>
                       ) : (
@@ -1125,25 +1553,69 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                           onChange={(e) =>
                             onChange({
                               ...character,
-                              baseAbilities: {
-                                ...character.baseAbilities,
-                                [ab.key]: parseInt(e.target.value, 10) || 10
-                              }
+                              baseAbilities: { ...character.baseAbilities, [ab.key]: parseInt(e.target.value, 10) || 10 }
                             })
                           }
-                          className="w-full py-1 px-2 rounded border text-center font-bold"
-                          style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                          className="w-full py-0.5 px-1 rounded border text-center font-bold bg-transparent"
+                          style={{ borderColor: 'var(--ddb-border)' }}
                         />
                       )}
+                    </div>
 
-                      <div className="text-[11px] text-[var(--ddb-text-muted)] space-y-0.5 pt-1 text-left">
-                        {comp.breakdown.slice(1).map((b, i) => (
-                          <div key={i} className="flex justify-between">
-                            <span className="truncate pr-1">{b.label}</span>
-                            <span className="font-bold">{formatSigned(b.value)}</span>
-                          </div>
-                        ))}
-                      </div>
+                    {/* Bonus / Set Score / Stacking Bonus */}
+                    <div className="grid grid-cols-2 border-b px-3 py-1.5" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <span className="text-[var(--ddb-text-muted)]">Bonus</span>
+                      <span className="text-center font-semibold">{formatSigned(autoBonus)}</span>
+                    </div>
+                    <div className="grid grid-cols-2 border-b px-3 py-1.5" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <span className="text-[var(--ddb-text-muted)]">Set Score</span>
+                      <span className="text-center font-semibold">0</span>
+                    </div>
+                    <div className="grid grid-cols-2 border-b px-3 py-1.5" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <span className="text-[var(--ddb-text-muted)]">Stacking Bonus</span>
+                      <span className="text-center font-semibold">{formatSigned(stackingBonus)}</span>
+                    </div>
+
+                    {/* Inline Editable Other Modifier & Override Score */}
+                    <div className="grid grid-cols-2 items-center border-b px-3 py-1.5 gap-2" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <span className="text-[var(--ddb-text-muted)]">Other Modifier</span>
+                      <input
+                        type="number"
+                        value={character.abilityBonusesManual?.[ab.key] ?? ''}
+                        placeholder="--"
+                        onChange={(e) => {
+                          const v = e.target.value.trim();
+                          onChange({
+                            ...character,
+                            abilityBonusesManual: {
+                              ...character.abilityBonusesManual,
+                              [ab.key]: v === '' ? 0 : parseInt(v, 10) || 0
+                            }
+                          });
+                        }}
+                        className="w-full py-0.5 px-1.5 rounded border text-center font-bold bg-transparent"
+                        style={{ borderColor: 'var(--ddb-border)' }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 items-center px-3 py-1.5 gap-2">
+                      <span className="text-[var(--ddb-text-muted)]">Override Score</span>
+                      <input
+                        type="number"
+                        value={character.abilityOverrides?.[ab.key] ?? ''}
+                        placeholder="--"
+                        onChange={(e) => {
+                          const v = e.target.value.trim();
+                          onChange({
+                            ...character,
+                            abilityOverrides: {
+                              ...character.abilityOverrides,
+                              [ab.key]: v === '' ? null : parseInt(v, 10)
+                            }
+                          });
+                        }}
+                        className="w-full py-0.5 px-1.5 rounded border text-center font-bold bg-transparent"
+                        style={{ borderColor: 'var(--ddb-border)' }}
+                      />
                     </div>
                   </div>
                 );
@@ -1152,215 +1624,316 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
           </div>
         )}
 
-        {/* STEP 6: EQUIPMENT & DESCRIPTION */}
-        {step === 'equipment' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* ============================================================ */}
+        {/* 5. EQUIPMENT (Matches Screenshot 5) */}
+        {/* ============================================================ */}
+        {tab === 'equipment' && (
+          <div className="space-y-4">
+            <h1 className="text-2xl font-display font-bold">Choose Equipment</h1>
+
+            {/* Starting Equipment Green-Accented Accordion */}
             <div
-              className="p-5 rounded-xl border space-y-4"
+              className="rounded-lg border overflow-hidden border-l-4 border-l-emerald-600"
               style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
             >
-              <h2 className="text-lg font-display font-bold flex items-center gap-2">
-                <Shield className="w-5 h-5 text-[var(--ddb-red)]" /> Starting Equipment & Gear
-              </h2>
-              <div className="text-xs text-[var(--ddb-text-muted)]">
-                Quickly add weapons, armor, shields, or magic items from your synced D&D Beyond / SRD catalog.
-              </div>
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--ddb-text-muted)]" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search 1,900+ weapons, armor, magic items..."
-                  className="w-full pl-9 pr-3 py-2 rounded-lg border text-sm"
-                  style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                />
-              </div>
-              <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
-                {catalog.items
-                  .filter((it) => !search.trim() || it.name.toLowerCase().includes(search.toLowerCase()))
-                  .slice(0, 35)
-                  .map((it) => (
-                    <div
-                      key={it.id}
-                      className="flex items-center justify-between gap-2 p-2 rounded-lg border text-xs"
-                      style={{ borderColor: 'var(--ddb-border)' }}
+              <button
+                onClick={() => toggleGroup('eqStarting')}
+                className="w-full px-4 py-3 flex items-center justify-between text-left font-bold text-sm cursor-pointer"
+                style={{ backgroundColor: 'var(--ddb-surface-2)' }}
+              >
+                <span>Starting Equipment</span>
+                {openGroups.eqStarting ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+              {openGroups.eqStarting && (
+                <div className="p-5 text-center space-y-2">
+                  <div className="text-xs text-[var(--ddb-text-muted)]">Choose</div>
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      onClick={applyStartingEquipment}
+                      className={`px-4 py-2 rounded font-extrabold text-xs uppercase tracking-wider border transition cursor-pointer ${
+                        startingEqMode === 'equipment'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'hover:border-sky-500 border-[var(--ddb-border)]'
+                      }`}
                     >
-                      <div>
-                        <div className="font-bold">
-                          {it.name} {it.isMagical && <span className="text-purple-500">✦</span>}
-                        </div>
-                        <div className="text-[11px] text-[var(--ddb-text-muted)]">
-                          {it.category} • {it.weight} lb
-                          {it.damageDice ? ` • ${it.damageDice} ${it.damageType || ''}` : ''}
-                          {it.baseAc ? ` • AC ${it.baseAc}` : ''}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() =>
-                          onChange({
-                            ...character,
-                            inventory: [
-                              ...character.inventory,
-                              {
-                                id: uuidv4(),
-                                compendiumId: it.id,
-                                name: it.name,
-                                category: it.category,
-                                quantity: 1,
-                                weight: it.weight,
-                                cost: it.cost,
-                                equipped: it.category === 'weapon' || it.category === 'armor' || it.category === 'shield',
-                                requiresAttunement: it.requiresAttunement,
-                                attuned: false,
-                                containerId: 'equipment',
-                                isMagical: it.isMagical,
-                                rarity: it.rarity,
-                                description: it.description,
-                                damageDice: it.damageDice,
-                                damageType: it.damageType,
-                                versatileDice: it.versatileDice,
-                                weaponRange: it.weaponRange,
-                                properties: it.properties,
-                                attackBonus: it.attackBonus,
-                                damageBonus: it.damageBonus,
-                                armorType: it.armorType,
-                                baseAc: it.baseAc,
-                                maxDexBonus: it.maxDexBonus,
-                                stealthDisadvantage: it.stealthDisadvantage,
-                                strRequirement: it.strRequirement,
-                                proficient: true
-                              }
-                            ]
-                          })
-                        }
-                        className="px-2.5 py-1 rounded bg-[var(--ddb-red)] text-white font-bold uppercase cursor-pointer"
-                      >
-                        + Add
-                      </button>
-                    </div>
-                  ))}
-              </div>
-
-              <div className="pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
-                <div className="text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-2">
-                  Current Inventory ({character.inventory.length} items)
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {character.inventory.map((item) => (
-                    <span
-                      key={item.id}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-medium"
-                      style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                      EQUIPMENT
+                    </button>
+                    <span className="text-xs font-bold text-[var(--ddb-text-muted)]">OR</span>
+                    <button
+                      onClick={applyStartingGold}
+                      className={`px-4 py-2 rounded font-extrabold text-xs uppercase tracking-wider border transition cursor-pointer ${
+                        startingEqMode === 'gold'
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'hover:border-sky-500 border-[var(--ddb-border)]'
+                      }`}
                     >
-                      {item.name}
-                      <button
-                        onClick={() =>
-                          onChange({
-                            ...character,
-                            inventory: character.inventory.filter((x) => x.id !== item.id)
-                          })
-                        }
-                        className="text-red-500 hover:text-red-700 ml-1 cursor-pointer"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
+                      GOLD
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
-            <div
-              className="p-5 rounded-xl border space-y-3"
-              style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-            >
-              <h2 className="text-lg font-display font-bold">Character Details & Backstory</h2>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                {(
-                  [
-                    ['alignment', 'Alignment'],
-                    ['faith', 'Faith / Deity'],
-                    ['lifestyle', 'Lifestyle'],
-                    ['age', 'Age'],
-                    ['height', 'Height'],
-                    ['weight', 'Weight'],
-                    ['eyes', 'Eyes'],
-                    ['hair', 'Hair']
-                  ] as const
-                ).map(([field, label]) => (
-                  <div key={field}>
-                    <label className="block font-bold uppercase text-[var(--ddb-text-muted)] mb-1">{label}</label>
-                    <input
-                      value={character.description[field]}
-                      onChange={(e) =>
-                        onChange({
-                          ...character,
-                          description: { ...character.description, [field]: e.target.value }
-                        })
-                      }
-                      className="w-full px-2.5 py-1.5 rounded-lg border bg-transparent"
+            {/* Exact 4 Accordions: Current Inventory, Other Possessions, Add Items, Currency */}
+            <div className="space-y-2">
+              {/* 1. Current Inventory */}
+              <div className="rounded-lg border overflow-hidden" style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}>
+                <button
+                  onClick={() => toggleGroup('eqInventory')}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                  style={{ backgroundColor: 'var(--ddb-surface-2)' }}
+                >
+                  <span className="font-bold text-sm">Current Inventory ({character.inventory.length})</span>
+                  <span className="flex items-center gap-2 text-xs text-[var(--ddb-text-muted)]">
+                    Total Weight: {computed.encumbrance.carriedWeight} lb
+                    {openGroups.eqInventory ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </span>
+                </button>
+                {openGroups.eqInventory && (
+                  <div className="p-3 space-y-1.5 text-xs">
+                    {character.inventory.length === 0 ? (
+                      <p className="text-[var(--ddb-text-muted)] text-center py-3">No items in inventory yet.</p>
+                    ) : (
+                      character.inventory.map((it) => (
+                        <div key={it.id} className="flex items-center justify-between p-2 rounded border" style={{ borderColor: 'var(--ddb-border)' }}>
+                          <div>
+                            <span className="font-bold">{it.name}</span>
+                            <span className="text-[var(--ddb-text-muted)] ml-2">×{it.quantity} • {it.weight * it.quantity} lb</span>
+                          </div>
+                          <button
+                            onClick={() => onChange({ ...character, inventory: character.inventory.filter((x) => x.id !== it.id) })}
+                            className="text-red-500 hover:text-red-700 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Other Possessions */}
+              <div className="rounded-lg border overflow-hidden" style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}>
+                <button
+                  onClick={() => toggleGroup('eqOther')}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                  style={{ backgroundColor: 'var(--ddb-surface-2)' }}
+                >
+                  <span className="font-bold text-sm">Other Possessions</span>
+                  {openGroups.eqOther ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openGroups.eqOther && (
+                  <div className="p-3">
+                    <textarea
+                      rows={3}
+                      value={character.notes.other}
+                      onChange={(e) => onChange({ ...character, notes: { ...character.notes, other: e.target.value } })}
+                      placeholder="List trinkets, mounts, deeds, or other possessions..."
+                      className="w-full p-2 rounded border bg-transparent text-xs"
                       style={{ borderColor: 'var(--ddb-border)' }}
                     />
                   </div>
-                ))}
+                )}
               </div>
 
-              {(
-                [
-                  ['personalityTraits', 'Personality Traits'],
-                  ['ideals', 'Ideals'],
-                  ['bonds', 'Bonds'],
-                  ['flaws', 'Flaws'],
-                  ['backstory', 'Backstory']
-                ] as const
-              ).map(([field, label]) => (
-                <div key={field}>
-                  <label className="block text-xs font-bold uppercase text-[var(--ddb-text-muted)] mb-1">{label}</label>
-                  <textarea
-                    rows={field === 'backstory' ? 3 : 2}
-                    value={character.description[field]}
-                    onChange={(e) =>
-                      onChange({
-                        ...character,
-                        description: { ...character.description, [field]: e.target.value }
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 rounded-lg border bg-transparent text-xs"
-                    style={{ borderColor: 'var(--ddb-border)' }}
-                  />
-                </div>
-              ))}
+              {/* 3. Add Items (All 2,701 Cobalt Items) */}
+              <div className="rounded-lg border overflow-hidden" style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}>
+                <button
+                  onClick={() => toggleGroup('eqAddItems')}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                  style={{ backgroundColor: 'var(--ddb-surface-2)' }}
+                >
+                  <span className="font-bold text-sm">Add Items ({catalog.items.length} available)</span>
+                  {openGroups.eqAddItems ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {openGroups.eqAddItems && (
+                  <div className="p-3 space-y-2">
+                    <div className="relative">
+                      <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--ddb-text-muted)]" />
+                      <input
+                        value={itemSearch}
+                        onChange={(e) => setItemSearch(e.target.value)}
+                        placeholder="Search weapons, armor, gear, magic items..."
+                        className="w-full pl-9 pr-3 py-1.5 rounded border bg-transparent text-xs"
+                        style={{ borderColor: 'var(--ddb-border)' }}
+                      />
+                    </div>
+                    <div className="max-h-64 overflow-y-auto space-y-1">
+                      {catalog.items
+                        .filter((it) => !itemSearch.trim() || it.name.toLowerCase().includes(itemSearch.toLowerCase()))
+                        .slice(0, 40)
+                        .map((it) => (
+                          <div
+                            key={it.id}
+                            className="flex items-center justify-between p-2 rounded border text-xs"
+                            style={{ borderColor: 'var(--ddb-border)' }}
+                          >
+                            <div>
+                              <div className="font-bold">
+                                {it.name} {it.isMagical && <span className="text-purple-500">✦</span>}
+                              </div>
+                              <div className="text-[10px] text-[var(--ddb-text-muted)]">
+                                {it.category} • {it.weight} lb
+                                {it.damageDice ? ` • ${it.damageDice} ${it.damageType || ''}` : ''}
+                                {it.baseAc ? ` • AC ${it.baseAc}` : ''}
+                              </div>
+                            </div>
+                            <button
+                              onClick={() =>
+                                onChange({
+                                  ...character,
+                                  inventory: [
+                                    ...character.inventory,
+                                    {
+                                      id: uuidv4(),
+                                      compendiumId: it.id,
+                                      name: it.name,
+                                      category: it.category,
+                                      quantity: 1,
+                                      weight: it.weight,
+                                      cost: it.cost,
+                                      equipped: it.category === 'weapon' || it.category === 'armor' || it.category === 'shield',
+                                      requiresAttunement: it.requiresAttunement,
+                                      attuned: false,
+                                      containerId: 'equipment',
+                                      isMagical: it.isMagical,
+                                      rarity: it.rarity,
+                                      description: it.description,
+                                      damageDice: it.damageDice,
+                                      damageType: it.damageType,
+                                      versatileDice: it.versatileDice,
+                                      weaponRange: it.weaponRange,
+                                      properties: it.properties,
+                                      attackBonus: it.attackBonus,
+                                      damageBonus: it.damageBonus,
+                                      armorType: it.armorType,
+                                      baseAc: it.baseAc,
+                                      maxDexBonus: it.maxDexBonus,
+                                      stealthDisadvantage: it.stealthDisadvantage,
+                                      strRequirement: it.strRequirement,
+                                      proficient: true
+                                    }
+                                  ]
+                                })
+                              }
+                              className="px-2.5 py-1 rounded bg-sky-600 text-white text-[10px] font-bold uppercase cursor-pointer"
+                            >
+                              + Add
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Currency */}
+              <div className="rounded-lg border overflow-hidden" style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}>
+                <button
+                  onClick={() => toggleGroup('eqCurrency')}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
+                  style={{ backgroundColor: 'var(--ddb-surface-2)' }}
+                >
+                  <span className="font-bold text-sm flex items-center gap-1.5">
+                    <Coins className="w-4 h-4 text-[var(--ddb-gold)]" /> Currency
+                  </span>
+                  <span className="flex items-center gap-2 text-xs text-[var(--ddb-text-muted)]">
+                    Total in GP: {totalGpValue}
+                    {openGroups.eqCurrency ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </span>
+                </button>
+                {openGroups.eqCurrency && (
+                  <div className="p-4 grid grid-cols-5 gap-2">
+                    {(['pp', 'gp', 'ep', 'sp', 'cp'] as const).map((coin) => (
+                      <div key={coin} className="text-center">
+                        <label className="block text-[10px] font-extrabold uppercase text-[var(--ddb-gold)] mb-1">{coin}</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={character.currency[coin]}
+                          onChange={(e) =>
+                            onChange({
+                              ...character,
+                              currency: { ...character.currency, [coin]: Math.max(0, parseInt(e.target.value, 10) || 0) }
+                            })
+                          }
+                          className="w-full py-1.5 rounded border text-center text-xs font-bold bg-transparent"
+                          style={{ borderColor: 'var(--ddb-border)' }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
 
-        {/* Sticky Mobile-Friendly Bottom Prev / Next Bar */}
+        {/* ============================================================ */}
+        {/* WHAT'S NEXT TAB */}
+        {/* ============================================================ */}
+        {tab === 'whatsNext' && (
+          <div
+            className="rounded-xl border p-6 text-center space-y-5 shadow-sm"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          >
+            <Shield className="w-12 h-12 mx-auto text-sky-500" />
+            <div>
+              <h1 className="text-2xl font-display font-bold">{character.name} is Ready!</h1>
+              <p className="text-sm text-[var(--ddb-text-muted)] mt-1">
+                Level {computed.totalLevel} {character.speciesName} • {computed.classSummary}
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-3 max-w-md mx-auto text-xs">
+              <div className="p-3 rounded-lg border" style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}>
+                <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Armor Class</div>
+                <div className="text-xl font-extrabold">{computed.ac.total}</div>
+              </div>
+              <div className="p-3 rounded-lg border" style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}>
+                <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Max HP</div>
+                <div className="text-xl font-extrabold">{computed.maxHp.total}</div>
+              </div>
+              <div className="p-3 rounded-lg border" style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}>
+                <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Proficiency</div>
+                <div className="text-xl font-extrabold">+{computed.proficiencyBonus}</div>
+              </div>
+            </div>
+            <button
+              onClick={onViewSheet}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-sm font-bold uppercase tracking-wider shadow-md cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" /> View Character Sheet <ExternalLink className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Sticky Prev / Next Footer */}
         <div
-          className="sticky bottom-0 z-30 mt-8 -mx-4 px-4 py-3 pb-safe border-t flex items-center justify-between gap-2 shadow-lg sm:static sm:mx-0 sm:px-0 sm:pt-4 sm:pb-0 sm:shadow-none sm:bg-transparent"
+          className="lg:hidden sticky bottom-0 z-30 mt-8 -mx-3 px-4 py-3 pb-safe border-t flex items-center justify-between gap-2 shadow-lg"
           style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
         >
           <button
-            disabled={stepIdx === 0}
-            onClick={() => setStep(STEPS[stepIdx - 1].id)}
-            className="flex items-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-lg border text-xs font-bold uppercase disabled:opacity-40 cursor-pointer"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+            disabled={tabIdx === 0}
+            onClick={goPrev}
+            className="flex items-center gap-1 px-3.5 py-2 rounded-lg border text-xs font-bold uppercase disabled:opacity-40 cursor-pointer"
+            style={{ borderColor: 'var(--ddb-border)' }}
           >
             <ChevronLeft className="w-4 h-4" /> Prev
           </button>
-
-          {stepIdx < STEPS.length - 1 ? (
+          {tabIdx < BUILDER_TABS.length - 1 ? (
             <button
-              onClick={() => setStep(STEPS[stepIdx + 1].id)}
-              className="flex items-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-xs font-bold uppercase cursor-pointer"
+              onClick={goNext}
+              className="flex items-center gap-1 px-4 py-2 rounded-lg bg-sky-600 text-white text-xs font-bold uppercase cursor-pointer"
             >
-              Next: {STEPS[stepIdx + 1].label} <ChevronRight className="w-4 h-4" />
+              {BUILDER_TABS[tabIdx + 1].label} <ChevronRight className="w-4 h-4" />
             </button>
           ) : (
             <button
               onClick={onViewSheet}
-              className="flex items-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--ddb-red)] text-white text-xs font-bold uppercase cursor-pointer"
             >
-              <Check className="w-4 h-4" /> Open Sheet
+              View Sheet <ExternalLink className="w-4 h-4" />
             </button>
           )}
         </div>

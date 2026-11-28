@@ -74,6 +74,48 @@
   scrollbar-width: none;
 }
 
+/* Stavros-style D&D Beyond Dark Framed Sheet Cards & Interactive Dice Pill Buttons */
+.ddb-sheet-backdrop {
+  background: radial-gradient(circle at 12% 18%, rgba(201, 151, 56, 0.14), transparent 45%),
+              radial-gradient(circle at 88% 22%, rgba(56, 189, 248, 0.10), transparent 45%),
+              linear-gradient(180deg, #1b222c 0%, #10151c 100%);
+  color: #f1f5f9;
+}
+
+.ddb-sheet-card {
+  background: linear-gradient(180deg, #1c242e 0%, #151b23 100%);
+  border: 1.5px solid #475569;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #f1f5f9;
+}
+
+.ddb-roll-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #10161d;
+  border: 1.5px solid #64748b;
+  color: #f8fafc;
+  border-radius: 6px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  transition: all 0.14s ease;
+  cursor: pointer;
+}
+
+.ddb-roll-pill:hover {
+  border-color: #38bdf8;
+  background: #172636;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+.ddb-roll-pill:active {
+  transform: scale(0.95);
+  background: #c53131;
+  border-color: #ef4444;
+}
+
 /* Custom slim scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
