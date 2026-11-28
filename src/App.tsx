@@ -180,21 +180,24 @@ export function App() {
             </span>
           </button>
 
-          <nav className="hidden sm:flex items-center gap-1 text-xs font-bold uppercase">
+          <nav className="flex items-center gap-1 text-xs font-bold uppercase">
             <button
               onClick={() => navigate('roster')}
-              className={`px-3 py-1.5 rounded-md cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-md cursor-pointer flex items-center gap-1.5 ${
                 view === 'roster' ? 'bg-white/15 text-white' : 'text-slate-300 hover:text-white'
               }`}
+              title="My Characters"
             >
-              My Characters
+              <Users className="w-4 h-4 sm:hidden" />
+              <span className="hidden sm:inline">My Characters</span>
             </button>
             <button
               onClick={() => setCobaltModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-amber-300 hover:bg-white/10 cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-amber-300 hover:bg-white/10 cursor-pointer"
+              title="Cobalt Compendium"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Cobalt Compendium
+              <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Cobalt Compendium</span>
             </button>
           </nav>
         </div>

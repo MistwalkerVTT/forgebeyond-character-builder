@@ -83,9 +83,9 @@ export const RestModal: React.FC<RestModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
       <div
-        className="w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden"
+        className="w-full sm:max-w-md max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border shadow-2xl overflow-hidden"
         style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
       >
         <div

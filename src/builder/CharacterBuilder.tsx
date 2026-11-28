@@ -188,8 +188,8 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
         className="sticky top-14 z-30 border-b shadow-sm"
         style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
       >
-        <div className="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 overflow-x-auto">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar snap-x w-full sm:w-auto pb-0.5 sm:pb-0">
             {STEPS.map((s) => {
               const Icon = s.icon;
               const active = step === s.id;
@@ -197,7 +197,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                 <button
                   key={s.id}
                   onClick={() => { setStep(s.id); setSearch(''); }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider transition whitespace-nowrap cursor-pointer ${
+                  className={`snap-start flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-md text-xs font-bold uppercase tracking-wider transition whitespace-nowrap cursor-pointer shrink-0 ${
                     active
                       ? 'bg-[var(--ddb-red)] text-white shadow-sm'
                       : 'hover:bg-black/5 dark:hover:bg-white/5 text-[var(--ddb-text-muted)]'
@@ -210,8 +210,8 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center gap-3 text-xs font-semibold text-[var(--ddb-text-muted)]">
+          <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-[var(--ddb-text-muted)]">
               <span>Lvl <strong className="text-[var(--ddb-text)]">{computed.totalLevel}</strong></span>
               <span>AC <strong className="text-[var(--ddb-text)]">{computed.ac.total}</strong></span>
               <span>HP <strong className="text-[var(--ddb-text)]">{computed.maxHp.total}</strong></span>
@@ -219,7 +219,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
             </div>
             <button
               onClick={onViewSheet}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition cursor-pointer shrink-0"
             >
               View Sheet <ExternalLink className="w-3.5 h-3.5" />
             </button>
@@ -660,7 +660,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                                 </div>
                               </div>
                               {choice.type === 'asi' ? (
-                                <div className="grid grid-cols-6 gap-1">
+                                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                                   {ABILITIES.map((ab) => (
                                     <div key={ab.key} className="text-center">
                                       <div className="text-[10px] font-bold text-[var(--ddb-text-muted)]">{ab.short}</div>
@@ -1334,30 +1334,33 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
           </div>
         )}
 
-        {/* Bottom Prev / Next Bar */}
-        <div className="mt-8 pt-4 border-t flex items-center justify-between" style={{ borderColor: 'var(--ddb-border)' }}>
+        {/* Sticky Mobile-Friendly Bottom Prev / Next Bar */}
+        <div
+          className="sticky bottom-0 z-30 mt-8 -mx-4 px-4 py-3 pb-safe border-t flex items-center justify-between gap-2 shadow-lg sm:static sm:mx-0 sm:px-0 sm:pt-4 sm:pb-0 sm:shadow-none sm:bg-transparent"
+          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+        >
           <button
             disabled={stepIdx === 0}
             onClick={() => setStep(STEPS[stepIdx - 1].id)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg border text-xs font-bold uppercase disabled:opacity-40 cursor-pointer"
+            className="flex items-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-lg border text-xs font-bold uppercase disabled:opacity-40 cursor-pointer"
             style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
           >
-            <ChevronLeft className="w-4 h-4" /> Previous
+            <ChevronLeft className="w-4 h-4" /> Prev
           </button>
 
           {stepIdx < STEPS.length - 1 ? (
             <button
               onClick={() => setStep(STEPS[stepIdx + 1].id)}
-              className="flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-xs font-bold uppercase cursor-pointer"
+              className="flex items-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-xs font-bold uppercase cursor-pointer"
             >
               Next: {STEPS[stepIdx + 1].label} <ChevronRight className="w-4 h-4" />
             </button>
           ) : (
             <button
               onClick={onViewSheet}
-              className="flex items-center gap-1.5 px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase cursor-pointer"
+              className="flex items-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase cursor-pointer"
             >
-              <Check className="w-4 h-4" /> Finish & Open Character Sheet
+              <Check className="w-4 h-4" /> Open Sheet
             </button>
           )}
         </div>

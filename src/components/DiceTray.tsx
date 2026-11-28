@@ -36,11 +36,12 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
 
   return (
     <>
-      {/* Bottom-Left Floating Dice Tray (D&D Beyond Signature Position) */}
-      <div className="fixed bottom-4 left-4 z-40 flex flex-col items-start gap-2">
+      {/* Floating Dice FAB & Game Log Trigger (above mobile bottom nav on < lg, bottom-left on lg+) */}
+      <div className="fixed bottom-20 right-3 lg:bottom-4 lg:left-4 lg:right-auto z-40 flex flex-col items-end lg:items-start gap-2">
+        {/* Desktop floating tray */}
         {trayOpen && (
           <div
-            className="w-72 rounded-xl border shadow-2xl p-3 space-y-3"
+            className="hidden lg:block w-72 rounded-xl border shadow-2xl p-3 space-y-3"
             style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
           >
             <div className="flex items-center justify-between">
@@ -57,13 +58,12 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
               </button>
             </div>
 
-            {/* Advantage / Normal / Disadvantage */}
             <div className="grid grid-cols-3 gap-1">
               {(['disadvantage', 'normal', 'advantage'] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => onRollModeChange(m)}
-                  className={`py-1 rounded text-[10px] font-bold uppercase cursor-pointer transition ${
+                  className={`py-1.5 rounded text-[10px] font-bold uppercase cursor-pointer transition ${
                     rollMode === m
                       ? m === 'advantage'
                         ? 'bg-emerald-600 text-white'
@@ -78,7 +78,6 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
               ))}
             </div>
 
-            {/* Quick Dice Buttons */}
             <div className="grid grid-cols-4 gap-1.5">
               {DIE_TYPES.map((sides) => (
                 <button
@@ -99,7 +98,6 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
               ))}
             </div>
 
-            {/* Custom Formula */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -132,27 +130,135 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
 
         <div className="flex items-center gap-2">
           <button
+            onClick={onToggleGameLog}
+            className="h-11 px-3 rounded-full border shadow-lg flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+            title="Open Game Log"
+          >
+            <History className="w-4 h-4 text-[var(--ddb-red)]" />
+            <span className="hidden sm:inline">Game Log</span>
+            <span>({history.length})</span>
+          </button>
+          <button
             onClick={() => setTrayOpen((v) => !v)}
-            className="w-12 h-12 rounded-full bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white shadow-lg flex items-center justify-center transition cursor-pointer"
+            className="w-12 h-12 rounded-full bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white shadow-xl flex items-center justify-center transition cursor-pointer"
             title="Open Dice Tray"
           >
             <Dices className="w-6 h-6" />
           </button>
-          <button
-            onClick={onToggleGameLog}
-            className="h-10 px-3 rounded-full border shadow-md flex items-center gap-1.5 text-xs font-bold cursor-pointer"
-            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-          >
-            <History className="w-4 h-4 text-[var(--ddb-red)]" />
-            Game Log ({history.length})
-          </button>
         </div>
       </div>
 
-      {/* Bottom-Right Floating Roll Result Toast */}
+      {/* Mobile Full-Width Bottom-Sheet Dice Tray (< lg) */}
+      {trayOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/50 flex items-end"
+          onClick={() => setTrayOpen(false)}
+        >
+          <div
+            className="w-full rounded-t-2xl border-t shadow-2xl p-4 pb-safe space-y-4"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-center">
+              <div className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/20" />
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-display font-bold uppercase tracking-wider text-[var(--ddb-red)]">
+                Dice Tray
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={onToggle3dDice}
+                  className={`text-[11px] font-bold uppercase px-2.5 py-1 rounded border cursor-pointer ${
+                    use3dDice ? 'bg-amber-500/20 border-amber-500 text-amber-600 dark:text-amber-400' : 'border-[var(--ddb-border)] text-[var(--ddb-text-muted)]'
+                  }`}
+                >
+                  3D: {use3dDice ? 'ON' : 'OFF'}
+                </button>
+                <button onClick={() => setTrayOpen(false)} className="p-1.5 rounded-lg hover:bg-black/5 cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(['disadvantage', 'normal', 'advantage'] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => onRollModeChange(m)}
+                  className={`py-2.5 rounded-lg text-xs font-bold uppercase cursor-pointer transition ${
+                    rollMode === m
+                      ? m === 'advantage'
+                        ? 'bg-emerald-600 text-white'
+                        : m === 'disadvantage'
+                          ? 'bg-red-600 text-white'
+                          : 'bg-[var(--ddb-header-bg)] text-white'
+                      : 'bg-black/5 dark:bg-white/5 text-[var(--ddb-text-muted)]'
+                  }`}
+                >
+                  {m === 'disadvantage' ? 'Disadv' : m === 'advantage' ? 'Adv' : 'Normal'}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-4 gap-2">
+              {DIE_TYPES.map((sides) => (
+                <button
+                  key={sides}
+                  onClick={() => {
+                    onRoll({
+                      label: `d${sides} Roll`,
+                      formula: `1d${sides}`,
+                      mode: sides === 20 ? rollMode : 'normal',
+                      rollType: 'custom'
+                    });
+                    setTrayOpen(false);
+                  }}
+                  className="py-3 rounded-xl border font-extrabold text-sm hover:border-[var(--ddb-red)] hover:text-[var(--ddb-red)] transition cursor-pointer"
+                  style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                >
+                  d{sides}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!customFormula.trim()) return;
+                onRoll({
+                  label: `Custom (${customFormula})`,
+                  formula: customFormula,
+                  mode: rollMode,
+                  rollType: 'custom'
+                });
+                setTrayOpen(false);
+              }}
+              className="flex gap-2"
+            >
+              <input
+                value={customFormula}
+                onChange={(e) => setCustomFormula(e.target.value)}
+                placeholder="e.g. 2d6+4"
+                className="flex-1 px-3 py-2.5 rounded-xl border text-base font-mono bg-transparent"
+                style={{ borderColor: 'var(--ddb-border)' }}
+              />
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-[var(--ddb-red)] text-white text-xs font-bold uppercase cursor-pointer"
+              >
+                Roll
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Roll Result Toast (Top banner on mobile so it never collides with bottom nav; Bottom-Right on lg+) */}
       {latestRoll && (
         <div
-          className="fixed bottom-4 right-4 z-50 w-72 rounded-xl border-2 shadow-2xl p-3.5 animate-in fade-in slide-in-from-bottom-3"
+          className="fixed top-16 inset-x-3 sm:left-auto sm:w-80 lg:top-auto lg:bottom-4 lg:right-4 z-50 rounded-xl border-2 shadow-2xl p-3.5"
           style={{
             backgroundColor: 'var(--ddb-surface)',
             borderColor: latestRoll.isNat20
@@ -163,27 +269,27 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
           }}
         >
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ddb-text-muted)]">
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ddb-text-muted)] truncate">
                 {latestRoll.characterName || 'Roll Result'} • {latestRoll.rollType}
                 {latestRoll.mode !== 'normal' && ` (${latestRoll.mode})`}
               </div>
-              <div className="font-bold text-sm">{latestRoll.label}</div>
+              <div className="font-bold text-sm truncate">{latestRoll.label}</div>
             </div>
-            <button onClick={onDismissToast} className="p-0.5 hover:opacity-70 cursor-pointer">
+            <button onClick={onDismissToast} className="p-1 hover:opacity-70 cursor-pointer shrink-0">
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="mt-2 flex items-baseline justify-between">
-            <div className="text-xs font-mono text-[var(--ddb-text-muted)]">
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <div className="text-xs font-mono text-[var(--ddb-text-muted)] truncate">
               [{latestRoll.dice
                 .map((d) => (d.dropped ? `(${d.value})` : `${d.value}`))
                 .join(', ')}]
               {latestRoll.modifier !== 0 && ` ${latestRoll.modifier >= 0 ? '+' : ''}${latestRoll.modifier}`}
             </div>
             <div
-              className={`text-3xl font-extrabold ${
+              className={`text-3xl font-extrabold shrink-0 ${
                 latestRoll.isNat20 ? 'text-emerald-500' : latestRoll.isNat1 ? 'text-red-500' : ''
               }`}
             >
@@ -192,7 +298,7 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
           </div>
 
           {(latestRoll.isNat20 || latestRoll.isNat1 || latestRoll.damageType) && (
-            <div className="mt-1.5 flex items-center gap-2 text-[11px] font-bold uppercase">
+            <div className="mt-1 flex items-center gap-2 text-[11px] font-bold uppercase">
               {latestRoll.isNat20 && (
                 <span className="text-emerald-500 flex items-center gap-1">
                   <Sparkles className="w-3 h-3" /> Natural 20!
@@ -207,59 +313,65 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
         </div>
       )}
 
-      {/* Slide-out Game Log Sidebar */}
+      {/* Game Log (Bottom sheet on mobile, right sidebar on sm+) */}
       {showGameLog && (
         <div
-          className="fixed top-14 right-0 bottom-0 z-40 w-80 border-l shadow-2xl flex flex-col"
-          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+          className="fixed inset-0 sm:inset-auto sm:top-14 sm:right-0 sm:bottom-0 z-50 sm:z-40 bg-black/50 sm:bg-transparent flex items-end sm:block"
+          onClick={onToggleGameLog}
         >
-          <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--ddb-border)' }}>
-            <span className="font-display font-bold text-sm">Game Log</span>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={onClearHistory}
-                className="p-1.5 rounded hover:bg-black/5 text-[var(--ddb-text-muted)] cursor-pointer"
-                title="Clear log"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-              <button onClick={onToggleGameLog} className="p-1.5 rounded hover:bg-black/5 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-3 space-y-2">
-            {history.length === 0 ? (
-              <div className="text-center text-xs text-[var(--ddb-text-muted)] py-10">
-                Click any ability, save, skill, attack, or spell on the sheet to roll.
-              </div>
-            ) : (
-              history.map((r) => (
-                <div
-                  key={r.id}
-                  className="p-2.5 rounded-lg border text-xs"
-                  style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+          <div
+            className="w-full sm:w-80 max-h-[80vh] sm:max-h-none sm:h-full rounded-t-2xl sm:rounded-none border-t sm:border-t-0 sm:border-l shadow-2xl flex flex-col"
+            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--ddb-border)' }}>
+              <span className="font-display font-bold text-sm">Game Log</span>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={onClearHistory}
+                  className="p-2 rounded hover:bg-black/5 text-[var(--ddb-text-muted)] cursor-pointer"
+                  title="Clear log"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold">{r.label}</span>
-                    <span
-                      className={`text-base font-extrabold ${
-                        r.isNat20 ? 'text-emerald-500' : r.isNat1 ? 'text-red-500' : ''
-                      }`}
-                    >
-                      {r.total}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-mono text-[var(--ddb-text-muted)] flex justify-between mt-0.5">
-                    <span>
-                      {r.formula} → [{r.dice.map((d) => (d.dropped ? `(${d.value})` : d.value)).join(',')}]
-                    </span>
-                    {r.damageType && <span>{r.damageType}</span>}
-                  </div>
+                  <Trash2 className="w-4 h-4" />
+                </button>
+                <button onClick={onToggleGameLog} className="p-2 rounded hover:bg-black/5 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 pb-safe space-y-2">
+              {history.length === 0 ? (
+                <div className="text-center text-xs text-[var(--ddb-text-muted)] py-10">
+                  Tap any ability, save, skill, attack, or spell on the sheet to roll.
                 </div>
-              ))
-            )}
+              ) : (
+                history.map((r) => (
+                  <div
+                    key={r.id}
+                    className="p-2.5 rounded-lg border text-xs"
+                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold">{r.label}</span>
+                      <span
+                        className={`text-base font-extrabold ${
+                          r.isNat20 ? 'text-emerald-500' : r.isNat1 ? 'text-red-500' : ''
+                        }`}
+                      >
+                        {r.total}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-[var(--ddb-text-muted)] flex justify-between mt-0.5">
+                      <span>
+                        {r.formula} → [{r.dice.map((d) => (d.dropped ? `(${d.value})` : d.value)).join(',')}]
+                      </span>
+                      {r.damageType && <span>{r.damageType}</span>}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
