@@ -15,6 +15,7 @@ import {
   POINT_BUY_COSTS
 } from '../engine/characterCalculator';
 import { getRandomFantasyName, PortraitUploader } from '../components/PortraitUploader';
+import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import {
   BookOpen,
   Check,
@@ -1899,12 +1900,21 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                 <div className="text-xl font-extrabold">+{computed.proficiencyBonus}</div>
               </div>
             </div>
-            <button
-              onClick={onViewSheet}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-sm font-bold uppercase tracking-wider shadow-md cursor-pointer"
-            >
-              <BookOpen className="w-4 h-4" /> View Character Sheet <ExternalLink className="w-4 h-4" />
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                onClick={onViewSheet}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-sm font-bold uppercase tracking-wider shadow-md cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4" /> View Character Sheet <ExternalLink className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => downloadCharacterPdf(character, catalog)}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border text-sm font-bold uppercase tracking-wider hover:border-[var(--ddb-red)] cursor-pointer"
+                style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+              >
+                <FileText className="w-4 h-4 text-[var(--ddb-red)]" /> Export PDF Sheet
+              </button>
+            </div>
           </div>
         )}
 

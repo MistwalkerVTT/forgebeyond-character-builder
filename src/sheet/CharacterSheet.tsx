@@ -13,6 +13,7 @@ import type { CompendiumCatalog } from '../types/compendium';
 import type { DiceRollRequest } from '../types/dice';
 import { computeCharacter, formatSigned } from '../engine/characterCalculator';
 import { exportToMistWalkerJson } from '../engine/characterFactory';
+import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
 import { RestModal } from './RestModal';
 import { PortraitUploader } from '../components/PortraitUploader';
@@ -161,6 +162,14 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
     a.download = `${character.name.toLowerCase().replace(/\W+/g, '_')}_mistwalker.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = async () => {
+    try {
+      await downloadCharacterPdf(character, catalog);
+    } catch (err) {
+      console.error('PDF export failed:', err);
+    }
   };
 
   // Collect all unlocked features from classes, species, background, feats, custom
@@ -336,6 +345,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             <Moon className="w-3.5 h-3.5" />
           </button>
           <button
+            onClick={handleExportPdf}
+            className="p-1.5 rounded-lg bg-red-700/90 cursor-pointer"
+            title="Export PDF Sheet"
+          >
+            <Download className="w-3.5 h-3.5" />
+          </button>
+          <button
             onClick={onEditBuilder}
             className="p-1.5 rounded-lg bg-white/10 cursor-pointer"
             title="Edit in Builder"
@@ -394,6 +410,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-600 hover:border-indigo-400 bg-[#1b232d] text-slate-100 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
           >
             <Moon className="w-3.5 h-3.5 text-indigo-400" /> Long Rest
+          </button>
+          <button
+            onClick={handleExportPdf}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-red-500/70 hover:border-red-400 bg-red-950/60 text-red-100 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+            title="Export printable D&D Beyond-style PDF Character Sheet"
+          >
+            <Download className="w-3.5 h-3.5" /> Export PDF
           </button>
           <button
             onClick={handleExportMistWalker}
