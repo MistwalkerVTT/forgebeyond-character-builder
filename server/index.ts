@@ -4,7 +4,7 @@ import cors from 'cors';
 import compression from 'compression';
 import path from 'path';
 import fs from 'fs';
-import { getCachedCatalog, getCobaltStatus, syncCatalogFromDdb } from './cobaltSync';
+import { getCachedCatalog, getCobaltStatus, initCompendiumStore, syncCatalogFromDdb } from './cobaltSync';
 import {
   deleteCharacterById,
   getCharacterById,
@@ -92,6 +92,10 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`[ForgeBeyond] Standalone D&D 5e Character Builder API listening on http://localhost:${PORT}`);
-});
+initCompendiumStore()
+  .catch((err) => console.warn('[ForgeBeyond] Startup hydration warning:', err))
+  .finally(() => {
+    app.listen(PORT, () => {
+      console.log(`[ForgeBeyond] Standalone D&D 5e Character Builder API listening on http://localhost:${PORT}`);
+    });
+  });

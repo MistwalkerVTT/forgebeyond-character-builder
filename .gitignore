@@ -2,5 +2,10 @@ node_modules/
 dist/
 dist-server/
 data/
+fixtures/
 .env
 *.log
+*.sqlite
+*.sqlite-*
+*.db
+*.json.gz

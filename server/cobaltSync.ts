@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import type { AbilityKey, SkillKey } from '../src/types/character';
 import type {
   CompendiumBackground,
@@ -8,7 +6,8 @@ import type {
   CompendiumFeat,
   CompendiumItem,
   CompendiumSpecies,
-  CompendiumSpell
+  CompendiumSpell,
+  CompendiumSubclass
 } from '../src/types/compendium';
 import {
   SRD_BACKGROUNDS,
@@ -18,9 +17,13 @@ import {
   SRD_SPECIES,
   SRD_SPELLS
 } from './srdFallback';
-
-const CACHE_DIR = path.resolve(process.cwd(), 'data');
-const CACHE_FILE = path.join(CACHE_DIR, 'ddb_catalog_cache.json');
+import {
+  getOfflineDbDiagnostics,
+  hydrateFromPrivateCloud,
+  loadCatalogFromOfflineDb,
+  pushSnapshotToPrivateCloud,
+  saveCatalogToOfflineDb
+} from './compendiumDb';
 
 const ABILITY_ID_MAP: Record<number, AbilityKey> = {
   1: 'str',
@@ -115,7 +118,6 @@ async function ddbFetchJson(url: string, bearer: string | null): Promise<any> {
 function detectEdition(raw: any): '2024' | '2014' {
   if (raw?.isLegacy === true) return '2014';
   const sources: any[] = Array.isArray(raw?.sources) ? raw.sources : [];
-  // SourceId 145 = 2024 PHB, 148 = 2024 Free Rules
   if (sources.some((s) => s?.sourceId === 145 || s?.sourceId === 148)) return '2024';
   if (raw?.id && Number(raw.id) >= 2000000) return '2024';
   return '2014';
@@ -181,7 +183,42 @@ function normalizeSpecies(rawList: any[]): CompendiumSpecies[] {
   return out;
 }
 
-function normalizeClasses(rawList: any[]): CompendiumClass[] {
+function normalizeSubclasses(rawList: any[], parentClassId: string): CompendiumSubclass[] {
+  if (!Array.isArray(rawList)) return [];
+  const out: CompendiumSubclass[] = [];
+  const seen = new Set<string>();
+  for (const sc of rawList) {
+    if (!sc?.name) continue;
+    const id = `ddb-sub-${sc.id}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const edition = detectEdition(sc);
+    const features = Array.isArray(sc.classFeatures)
+      ? sc.classFeatures
+          .filter((f: any) => !f.hideInBuilder)
+          .map((f: any) => ({
+            name: f.name || 'Feature',
+            level: f.requiredLevel || 3,
+            snippet: stripHtml(f.snippet),
+            description: stripHtml(f.description)
+          }))
+          .sort((a: any, b: any) => a.level - b.level)
+      : [];
+
+    out.push({
+      id,
+      classId: parentClassId,
+      name: sc.name,
+      edition,
+      source: edition === '2024' ? 'D&D Beyond (2024)' : 'D&D Beyond (2014)',
+      description: stripHtml(sc.description),
+      features
+    });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function normalizeClasses(rawList: any[], subclassesByRawId: Map<number, CompendiumSubclass[]>): CompendiumClass[] {
   const out: CompendiumClass[] = [];
   const srdByName = new Map(SRD_CLASSES.map((c) => [c.name.toLowerCase(), c]));
 
@@ -215,6 +252,13 @@ function normalizeClasses(rawList: any[]): CompendiumClass[] {
       ? c.primaryAbilities.map((id: number) => ABILITY_ID_MAP[id]).filter(Boolean)
       : srdMatch?.primaryAbilities || ['str'];
 
+    const harvestedSubs = subclassesByRawId.get(Number(c.id)) || [];
+    const subSeen = new Set(harvestedSubs.map((s) => s.name.toLowerCase()));
+    const mergedSubs = [
+      ...harvestedSubs,
+      ...(srdMatch?.subclasses || []).filter((s) => !subSeen.has(s.name.toLowerCase()))
+    ].sort((a, b) => a.name.localeCompare(b.name));
+
     out.push({
       id: `ddb-class-${c.id}`,
       name: c.name,
@@ -240,7 +284,7 @@ function normalizeClasses(rawList: any[]): CompendiumClass[] {
       avatarUrl: c.avatarUrl || c.portraitAvatarUrl || undefined,
       iconUrl: c.iconAvatarUrl || undefined,
       features,
-      subclasses: srdMatch?.subclasses || [],
+      subclasses: mergedSubs,
       isLegacy: c.isLegacy === true
     });
   }
@@ -320,7 +364,9 @@ function normalizeSpells(rawList: any[], className: string): CompendiumSpell[] {
       name: def.name,
       level: def.level ?? 0,
       school: def.school || 'Evocation',
-      castingTime: def.activation?.activationTime ? `${def.activation.activationTime} ${def.activation.activationType === 3 ? 'Bonus Action' : def.activation.activationType === 4 ? 'Reaction' : 'Action'}` : '1 Action',
+      castingTime: def.activation?.activationTime
+        ? `${def.activation.activationTime} ${def.activation.activationType === 3 ? 'Bonus Action' : def.activation.activationType === 4 ? 'Reaction' : 'Action'}`
+        : '1 Action',
       range: rangeStr,
       components: components.join(', ') || 'V, S',
       duration: durStr,
@@ -350,7 +396,7 @@ function normalizeItems(rawList: any[]): CompendiumItem[] {
 
     if (filterType.includes('weapon')) category = 'weapon';
     else if (filterType.includes('armor')) {
-      if ((it.armorTypeId === 4) || it.name.toLowerCase().includes('shield')) {
+      if (it.armorTypeId === 4 || it.name.toLowerCase().includes('shield')) {
         category = 'shield';
         armorType = 'shield';
       } else {
@@ -374,6 +420,22 @@ function normalizeItems(rawList: any[]): CompendiumItem[] {
         : `${it.range} ft.`
       : undefined;
 
+    // Extract magic weapon/armor bonus from DDB grantedModifiers
+    let attackBonus: number | undefined;
+    let damageBonus: number | undefined;
+    let acBonus: number | undefined;
+    if (Array.isArray(it.grantedModifiers)) {
+      for (const m of it.grantedModifiers) {
+        if (m.type === 'bonus' && m.subType === 'magic' && typeof m.value === 'number') {
+          attackBonus = m.value;
+          damageBonus = m.value;
+        }
+        if (m.type === 'bonus' && m.subType === 'armor-class' && typeof m.value === 'number') {
+          acBonus = (acBonus || 0) + m.value;
+        }
+      }
+    }
+
     out.push({
       id: `ddb-item-${it.id}`,
       name: it.name,
@@ -393,6 +455,9 @@ function normalizeItems(rawList: any[]): CompendiumItem[] {
       maxDexBonus,
       stealthDisadvantage: it.stealthCheck === 2,
       strRequirement: it.strengthRequirement || undefined,
+      attackBonus,
+      damageBonus,
+      acBonus,
       source: 'D&D Beyond'
     });
   }
@@ -422,16 +487,39 @@ function buildSrdOnlyCatalog(): CompendiumCatalog {
 
 let memoryCatalog: CompendiumCatalog | null = null;
 
+// Startup hydration: Offline SQLite -> Private Cloud Storage -> SRD fallback
+// Works 100% independently even if CobaltSession cookie has expired!
+export async function initCompendiumStore(): Promise<CompendiumCatalog> {
+  const localDb = loadCatalogFromOfflineDb();
+  if (localDb && localDb.counts.items > SRD_ITEMS.length) {
+    memoryCatalog = localDb;
+    console.log(
+      `[CompendiumStore] Loaded offline SQLite DB: ${localDb.counts.species} species, ${localDb.counts.classes} classes, ${localDb.counts.backgrounds} backgrounds, ${localDb.counts.feats} feats, ${localDb.counts.spells} spells, ${localDb.counts.items} items.`
+    );
+    return localDb;
+  }
+
+  const hydrated = await hydrateFromPrivateCloud();
+  if (hydrated) {
+    memoryCatalog = hydrated;
+    return hydrated;
+  }
+
+  if (localDb) {
+    memoryCatalog = localDb;
+    return localDb;
+  }
+
+  memoryCatalog = buildSrdOnlyCatalog();
+  return memoryCatalog;
+}
+
 export function getCachedCatalog(): CompendiumCatalog {
   if (memoryCatalog) return memoryCatalog;
-  try {
-    if (fs.existsSync(CACHE_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8'));
-      memoryCatalog = parsed;
-      return parsed;
-    }
-  } catch (err) {
-    console.warn('[CobaltSync] Cache read failed, using SRD fallback:', err);
+  const localDb = loadCatalogFromOfflineDb();
+  if (localDb) {
+    memoryCatalog = localDb;
+    return localDb;
   }
   memoryCatalog = buildSrdOnlyCatalog();
   return memoryCatalog;
@@ -448,12 +536,29 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
     ddbFetchJson('https://character-service.dndbeyond.com/character/v5/game-data/items?showLegacy=true', bearer)
   ]);
 
+  const rawClasses: any[] = classesRes.status === 'fulfilled' && Array.isArray(classesRes.value?.data)
+    ? classesRes.value.data
+    : [];
+
+  // Deep harvest ALL subclasses for every 2024 & 2014 class ID!
+  const subclassesByRawId = new Map<number, CompendiumSubclass[]>();
+  const classIdsToHarvest = rawClasses.filter((c) => c?.id && !c.parentClassId).map((c) => Number(c.id));
+  const subResults = await Promise.allSettled(
+    classIdsToHarvest.map((cid) =>
+      ddbFetchJson(`https://character-service.dndbeyond.com/character/v5/game-data/subclasses?classId=${cid}&showLegacy=true`, bearer)
+    )
+  );
+  subResults.forEach((res, idx) => {
+    const cid = classIdsToHarvest[idx];
+    if (res.status === 'fulfilled' && Array.isArray(res.value?.data)) {
+      subclassesByRawId.set(cid, normalizeSubclasses(res.value.data, `ddb-class-${cid}`));
+    }
+  });
+
   const ddbSpecies = racesRes.status === 'fulfilled' && Array.isArray(racesRes.value?.data)
     ? normalizeSpecies(racesRes.value.data)
     : [];
-  const ddbClasses = classesRes.status === 'fulfilled' && Array.isArray(classesRes.value?.data)
-    ? normalizeClasses(classesRes.value.data)
-    : [];
+  const ddbClasses = normalizeClasses(rawClasses, subclassesByRawId);
   const ddbBackgrounds = backgroundsRes.status === 'fulfilled' && Array.isArray(backgroundsRes.value?.data)
     ? normalizeBackgrounds(backgroundsRes.value.data)
     : [];
@@ -464,16 +569,17 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
     ? normalizeItems(itemsRes.value.data)
     : [];
 
-  // Pull spells across the primary spellcasting classes (Wizard, Cleric, Druid, Bard, Sorcerer, Warlock, Paladin, Ranger)
+  // Deep harvest spells across ALL 2014 + 2024 spellcasting classes
   const spellClassSeeds: [number, string][] = [
-    [8, 'Wizard'],
-    [2, 'Cleric'],
-    [3, 'Druid'],
-    [1, 'Bard'],
-    [6, 'Sorcerer'],
-    [7, 'Warlock'],
-    [4, 'Paladin'],
-    [5, 'Ranger']
+    [8, 'Wizard'], [2190886, 'Wizard'],
+    [2, 'Cleric'], [2190877, 'Cleric'],
+    [3, 'Druid'], [2190878, 'Druid'],
+    [1, 'Bard'], [2190876, 'Bard'],
+    [6, 'Sorcerer'], [2190884, 'Sorcerer'],
+    [7, 'Warlock'], [2190885, 'Warlock'],
+    [4, 'Paladin'], [2190881, 'Paladin'],
+    [5, 'Ranger'], [2190882, 'Ranger'],
+    [252717, 'Artificer']
   ];
   const spellResults = await Promise.allSettled(
     spellClassSeeds.map(([cid]) =>
@@ -482,13 +588,13 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
   );
   const spellMap = new Map<string, CompendiumSpell>();
   for (const s of SRD_SPELLS) {
-    spellMap.set(s.name.toLowerCase(), { ...s });
+    spellMap.set(`${s.name.toLowerCase()}::${s.edition}`, { ...s });
   }
   spellResults.forEach((res, idx) => {
     if (res.status === 'fulfilled' && Array.isArray(res.value?.data)) {
       const className = spellClassSeeds[idx][1];
       for (const sp of normalizeSpells(res.value.data, className)) {
-        const key = sp.name.toLowerCase();
+        const key = `${sp.name.toLowerCase()}::${sp.edition}`;
         const existing = spellMap.get(key);
         if (existing) {
           if (!existing.classes.includes(className)) existing.classes.push(className);
@@ -499,7 +605,6 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
     }
   });
 
-  // Merge SRD + DDB (keeping SRD items if DDB returned empty or deduping by name+edition)
   const mergeByNameEdition = <T extends { name: string; edition?: string }>(primary: T[], fallback: T[]): T[] => {
     const seen = new Set<string>();
     const merged: T[] = [];
@@ -539,25 +644,30 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
     items
   };
 
-  memoryCatalog = catalog;
-  try {
-    if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(catalog), 'utf-8');
-  } catch (err) {
-    console.warn('[CobaltSync] Failed to write cache file:', err);
-  }
+  // Persist to local offline SQLite DB + push to private cloud storage (never public Git!)
+  saveCatalogToOfflineDb(catalog);
+  const persisted = loadCatalogFromOfflineDb() || catalog;
+  memoryCatalog = persisted;
 
-  return catalog;
+  // Fire-and-await private cloud backup if configured
+  await pushSnapshotToPrivateCloud();
+
+  return persisted;
 }
 
 export function getCobaltStatus() {
   const token = getEnvCobaltToken();
   const catalog = getCachedCatalog();
+  const totalSubclasses = catalog.classes.reduce((sum, c) => sum + (c.subclasses?.length || 0), 0);
   return {
     hasServerCobalt: token.length > 15,
     tokenPreview: token.length > 15 ? `${token.slice(0, 4)}...${token.slice(-4)}` : null,
     cobaltConnected: catalog.cobaltConnected,
     syncedAt: catalog.syncedAt,
-    counts: catalog.counts
+    counts: {
+      ...catalog.counts,
+      subclasses: totalSubclasses
+    },
+    offlineDb: getOfflineDbDiagnostics()
   };
 }
