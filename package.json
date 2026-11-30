@@ -6,12 +6,15 @@
   "scripts": {
     "dev": "tsx watch server/index.ts",
     "dev:client": "vite",
+    "build:web": "vite build",
     "build": "vite build && esbuild server/index.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist-server/server.cjs",
     "start": "node dist-server/server.cjs",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
     "@3d-dice/dice-box": "^1.1.4",
+    "@netlify/blobs": "^11.1.12",
+    "@netlify/functions": "^6.1.2",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
     "clsx": "^2.1.1",
