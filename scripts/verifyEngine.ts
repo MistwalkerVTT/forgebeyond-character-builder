@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import { createBlankCharacter, exportToMistWalkerJson } from '../src/engine/characterFactory';
 import { computeCharacter, getPointBuySpent } from '../src/engine/characterCalculator';
 import { evaluateDiceRoll } from '../src/engine/diceEngine';
+import {
+  assignStandardArrayScore,
+  checkCanAddClass,
+  getAllowedAsiBonusValues,
+  getAllowedBackgroundBonusValues,
+  getAllowedPointBuyScores,
+  getMaxAttunementSlots,
+  getMaxLevelForClass
+} from '../src/engine/rulesValidator';
 
 // 1. Default Fighter Lvl 1 check
 const f = createBlankCharacter('u1', 'Tester');
@@ -66,5 +75,35 @@ assert.equal(advRoll.dice.filter((d) => d.dropped).length, 1);
 const mw = exportToMistWalkerJson(mc);
 assert.equal(mw.level, 12);
 assert.equal(mw.ac, 14);
+
+// 5. PHB Character Creation Guardrails
+// Background +2/+1 or +1/+1/+1 cap (cannot set +2 on all 6!)
+assert.deepEqual(getAllowedBackgroundBonusValues({ str: 2 }, 'dex', 12, ['str', 'dex', 'con']), [0, 1]);
+assert.deepEqual(getAllowedBackgroundBonusValues({ str: 2, dex: 1 }, 'con', 12, ['str', 'dex', 'con']), [0]);
+assert.deepEqual(getAllowedBackgroundBonusValues({}, 'int', 12, ['str', 'dex', 'con']), [0]); // Not in Soldier options
+assert.deepEqual(getAllowedBackgroundBonusValues({}, 'str', 19, ['str', 'dex', 'con']), [0, 1]); // Cap at 20
+
+// Standard Array uniqueness (auto-swap)
+const swapped = assignStandardArrayScore({ str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }, 'dex', 15);
+assert.equal(swapped.dex, 15);
+assert.equal(swapped.str, 14);
+
+// Point Buy budget cap (27 points)
+const pbAllowed = getAllowedPointBuyScores({ str: 15, dex: 15, con: 15, int: 8, wis: 8, cha: 8 }, 'int');
+assert.deepEqual(pbAllowed, [8]); // 0 pts remaining
+
+// ASI +2 cap & 20 max score
+assert.deepEqual(getAllowedAsiBonusValues({ str: 1 }, 'dex', 14), [0, 1]);
+assert.deepEqual(getAllowedAsiBonusValues({ str: 2 }, 'dex', 14), [0]);
+assert.deepEqual(getAllowedAsiBonusValues({}, 'str', 19), [0, 1]);
+
+// Multiclass prereqs & Level 20 cap
+const lowWiz = createBlankCharacter('u1', 'Tester');
+lowWiz.baseAbilities = { str: 15, dex: 13, con: 14, int: 8, wis: 12, cha: 10 };
+assert.equal(checkCanAddClass(lowWiz, 'Wizard').allowed, false); // INT 8 < 13
+assert.equal(checkCanAddClass(lowWiz, 'Fighter').allowed, false); // duplicate
+assert.equal(checkCanAddClass(lowWiz, 'Rogue').allowed, true); // STR 17 >= 13 (Fighter) & DEX 13 >= 13 (Rogue)
+assert.equal(getMaxLevelForClass(mc, 'c1'), 14); // 20 - (4+2)
+assert.equal(getMaxAttunementSlots(lowWiz), 3);
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');

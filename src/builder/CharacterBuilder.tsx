@@ -14,6 +14,16 @@ import {
   getPointBuySpent,
   POINT_BUY_COSTS
 } from '../engine/characterCalculator';
+import {
+  assignStandardArrayScore,
+  checkCanAddClass,
+  getAllowedAsiBonusValues,
+  getAllowedBackgroundBonusValues,
+  getAllowedPointBuyScores,
+  getBackgroundBonusTotal,
+  getMaxLevelForClass,
+  validateCharacterPhbRules
+} from '../engine/rulesValidator';
 import { getRandomFantasyName, PortraitUploader } from '../components/PortraitUploader';
 import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import {
@@ -132,6 +142,8 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
     setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const computed = useMemo(() => computeCharacter(character), [character]);
+  const phbIssues = useMemo(() => validateCharacterPhbRules(character, catalog), [character, catalog]);
+  const strictRules = character.preferences.usePrerequisites !== false;
   const tabIdx = BUILDER_TABS.findIndex((t) => t.id === tab);
 
   const goPrev = () => {
@@ -142,6 +154,8 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
   };
 
   const addClassToCharacter = (cls: CompendiumClass) => {
+    const check = checkCanAddClass(character, cls.name);
+    if (!check.allowed) return;
     const isFirst = character.classes.length === 0;
     const entry: ClassChoiceEntry = {
       id: uuidv4(),
@@ -509,6 +523,25 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                     />
                   </label>
                 ))}
+                <label className="flex items-center justify-between p-2.5 rounded-lg border cursor-pointer sm:col-span-2" style={{ borderColor: 'var(--ddb-border)' }}>
+                  <div>
+                    <div className="text-xs font-bold">Enforce PHB Rules &amp; Prerequisites</div>
+                    <div className="text-[11px] text-[var(--ddb-text-muted)]">
+                      Enforces +2/+1 background cap, Standard Array uniqueness, 27-Point Buy, ASI +2 / 20 cap, skill caps, and multiclass prerequisites.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={strictRules}
+                    onChange={(e) =>
+                      onChange({
+                        ...character,
+                        preferences: { ...character.preferences, usePrerequisites: e.target.checked }
+                      })
+                    }
+                    className="accent-[var(--ddb-red)] w-4 h-4 shrink-0 ml-2"
+                  />
+                </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
@@ -633,7 +666,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                         className="px-2.5 py-1.5 rounded border text-xs font-bold"
                         style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                       >
-                        {Array.from({ length: 20 }, (_, i) => i + 1).map((lvl) => (
+                        {Array.from({ length: getMaxLevelForClass(character, entry.id) }, (_, i) => i + 1).map((lvl) => (
                           <option key={lvl} value={lvl}>Level {lvl}</option>
                         ))}
                       </select>
@@ -696,20 +729,24 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                       {(def?.skillChoices || SKILLS.map((s) => s.key)).map((sk) => {
                         const skDef = SKILLS.find((s) => s.key === sk);
                         const selected = entry.chosenSkills.includes(sk);
+                        const fromBg = character.backgroundSkills.includes(sk);
+                        const atLimit = strictRules && !selected && entry.chosenSkills.length >= (def?.skillCount || 2);
                         return (
                           <button
                             key={sk}
+                            disabled={atLimit}
                             onClick={() => {
+                              if (atLimit) return;
                               const next = selected
                                 ? entry.chosenSkills.filter((x) => x !== sk)
                                 : [...entry.chosenSkills, sk];
                               updateClassEntry(entry.id, { chosenSkills: next });
                             }}
-                            className={`px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer ${
+                            className={`px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                               selected ? 'bg-sky-600 text-white border-sky-600' : 'border-[var(--ddb-border)]'
                             }`}
                           >
-                            {skDef?.label || sk}
+                            {skDef?.label || sk}{fromBg ? ' (BG)' : ''}
                           </button>
                         );
                       })}
@@ -755,32 +792,49 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                                 </div>
                               </div>
                               {choice.type === 'asi' ? (
-                                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                                  {ABILITIES.map((ab) => (
-                                    <div key={ab.key} className="text-center">
-                                      <div className="text-[10px] font-bold text-[var(--ddb-text-muted)]">{ab.short}</div>
-                                      <select
-                                        value={choice.abilityBonuses?.[ab.key] || 0}
-                                        onChange={(e) =>
-                                          updateClassEntry(entry.id, {
-                                            asiChoices: {
-                                              ...entry.asiChoices,
-                                              [lvl]: {
-                                                ...choice,
-                                                abilityBonuses: { ...choice.abilityBonuses, [ab.key]: parseInt(e.target.value, 10) }
-                                              }
+                                <div className="space-y-1.5">
+                                  <div className="text-[10px] font-bold text-[var(--ddb-text-muted)]">
+                                    PHB ASI Budget: {ABILITIES.reduce((s, ab) => s + (choice.abilityBonuses?.[ab.key] || 0), 0)} / 2 pts (Max Score 20)
+                                  </div>
+                                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                                    {ABILITIES.map((ab) => {
+                                      const currentVal = choice.abilityBonuses?.[ab.key] || 0;
+                                      const totalWithoutThisAsi = computed.abilities[ab.key].total - currentVal;
+                                      const allowedVals = getAllowedAsiBonusValues(
+                                        choice.abilityBonuses,
+                                        ab.key,
+                                        totalWithoutThisAsi,
+                                        strictRules
+                                      );
+                                      return (
+                                        <div key={ab.key} className="text-center">
+                                          <div className="text-[10px] font-bold text-[var(--ddb-text-muted)]">{ab.short}</div>
+                                          <select
+                                            value={currentVal}
+                                            onChange={(e) =>
+                                              updateClassEntry(entry.id, {
+                                                asiChoices: {
+                                                  ...entry.asiChoices,
+                                                  [lvl]: {
+                                                    ...choice,
+                                                    abilityBonuses: { ...choice.abilityBonuses, [ab.key]: parseInt(e.target.value, 10) }
+                                                  }
+                                                }
+                                              })
                                             }
-                                          })
-                                        }
-                                        className="w-full text-center text-xs font-bold rounded border py-0.5"
-                                        style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-                                      >
-                                        <option value={0}>0</option>
-                                        <option value={1}>+1</option>
-                                        <option value={2}>+2</option>
-                                      </select>
-                                    </div>
-                                  ))}
+                                            className="w-full text-center text-xs font-bold rounded border py-0.5"
+                                            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                                          >
+                                            {[0, 1, 2].map((v) => (
+                                              <option key={v} value={v} disabled={!allowedVals.includes(v)}>
+                                                {v === 0 ? '0' : `+${v}`}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
                               ) : (
                                 <select
@@ -862,36 +916,40 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                   </button>
                   {openGroups.class2024 && (
                     <div className="space-y-2">
-                      {classes2024.map((cls) => (
-                        <button
-                          key={cls.id}
-                          onClick={() => addClassToCharacter(cls)}
-                          className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border hover:border-sky-500 transition text-left cursor-pointer shadow-2xs"
-                          style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            {cls.iconUrl ? (
-                              <img src={cls.iconUrl} alt={cls.name} className="w-9 h-9 rounded object-cover shrink-0" />
-                            ) : (
-                              <div
-                                className="w-9 h-9 rounded text-white flex items-center justify-center font-display font-bold text-base shrink-0"
-                                style={{ backgroundColor: getClassColor(cls.name) }}
-                              >
-                                {cls.name[0]}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <div className="font-extrabold uppercase text-xs sm:text-sm tracking-wide truncate">
-                                {cls.name}
-                              </div>
-                              <div className="text-[11px] text-[var(--ddb-text-muted)]">
-                                Player&apos;s Handbook (2024) • d{cls.hitDie}
+                      {classes2024.map((cls) => {
+                        const prereq = checkCanAddClass(character, cls.name);
+                        return (
+                          <button
+                            key={cls.id}
+                            disabled={!prereq.allowed}
+                            onClick={() => addClassToCharacter(cls)}
+                            className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border hover:border-sky-500 transition text-left cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
+                            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {cls.iconUrl ? (
+                                <img src={cls.iconUrl} alt={cls.name} className="w-9 h-9 rounded object-cover shrink-0" />
+                              ) : (
+                                <div
+                                  className="w-9 h-9 rounded text-white flex items-center justify-center font-display font-bold text-base shrink-0"
+                                  style={{ backgroundColor: getClassColor(cls.name) }}
+                                >
+                                  {cls.name[0]}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-extrabold uppercase text-xs sm:text-sm tracking-wide truncate">
+                                  {cls.name}
+                                </div>
+                                <div className="text-[11px] text-[var(--ddb-text-muted)]">
+                                  {prereq.allowed ? `Player's Handbook (2024) • d${cls.hitDie}` : prereq.reason}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          <ChevronRight className="w-5 h-5 text-sky-500 shrink-0" />
-                        </button>
-                      ))}
+                            <ChevronRight className="w-5 h-5 text-sky-500 shrink-0" />
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -913,36 +971,40 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                     </button>
                     {openGroups.classLegacy && (
                       <div className="space-y-2">
-                        {classesLegacy.map((cls) => (
-                          <button
-                            key={cls.id}
-                            onClick={() => addClassToCharacter(cls)}
-                            className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border hover:border-sky-500 transition text-left cursor-pointer shadow-2xs"
-                            style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              {cls.iconUrl ? (
-                                <img src={cls.iconUrl} alt={cls.name} className="w-9 h-9 rounded object-cover shrink-0" />
-                              ) : (
-                                <div
-                                  className="w-9 h-9 rounded text-white flex items-center justify-center font-display font-bold text-base shrink-0"
-                                  style={{ backgroundColor: getClassColor(cls.name) }}
-                                >
-                                  {cls.name[0]}
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <div className="font-extrabold uppercase text-xs sm:text-sm tracking-wide truncate">
-                                  {cls.name}
-                                </div>
-                                <div className="text-[11px] text-[var(--ddb-text-muted)]">
-                                  {cls.source} • d{cls.hitDie}
+                        {classesLegacy.map((cls) => {
+                          const prereq = checkCanAddClass(character, cls.name);
+                          return (
+                            <button
+                              key={cls.id}
+                              disabled={!prereq.allowed}
+                              onClick={() => addClassToCharacter(cls)}
+                              className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border hover:border-sky-500 transition text-left cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
+                              style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                {cls.iconUrl ? (
+                                  <img src={cls.iconUrl} alt={cls.name} className="w-9 h-9 rounded object-cover shrink-0" />
+                                ) : (
+                                  <div
+                                    className="w-9 h-9 rounded text-white flex items-center justify-center font-display font-bold text-base shrink-0"
+                                    style={{ backgroundColor: getClassColor(cls.name) }}
+                                  >
+                                    {cls.name[0]}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <div className="font-extrabold uppercase text-xs sm:text-sm tracking-wide truncate">
+                                    {cls.name}
+                                  </div>
+                                  <div className="text-[11px] text-[var(--ddb-text-muted)]">
+                                    {prereq.allowed ? `${cls.source} • d${cls.hitDie}` : prereq.reason}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                            <ChevronRight className="w-5 h-5 text-sky-500 shrink-0" />
-                          </button>
-                        ))}
+                              <ChevronRight className="w-5 h-5 text-sky-500 shrink-0" />
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -975,6 +1037,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                     backgroundId: bg.id,
                     backgroundName: bg.name,
                     backgroundEdition: bg.edition,
+                    backgroundAbilityBonuses: {},
                     backgroundSkills: bg.skills,
                     backgroundTools: bg.tools,
                     backgroundOriginFeatName: bg.originFeatName,
@@ -1014,33 +1077,77 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                     )}
                   </div>
                   <div className="pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
-                    <div className="text-[11px] font-bold uppercase text-sky-600 dark:text-sky-400 mb-1.5">
-                      Background Ability Score Bonuses (+2/+1 or +1/+1/+1)
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <div className="text-[11px] font-bold uppercase text-sky-600 dark:text-sky-400">
+                        Background Ability Score Bonuses (+2/+1 or +1/+1/+1)
+                        {selectedBgObj.abilityOptions && selectedBgObj.abilityOptions.length > 0 && (
+                          <span className="ml-1.5 text-[var(--ddb-text-muted)] font-semibold">
+                            — Eligible: {selectedBgObj.abilityOptions.map((a) => a.toUpperCase()).join(', ')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded ${
+                            getBackgroundBonusTotal(character.backgroundAbilityBonuses) === 3
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                              : getBackgroundBonusTotal(character.backgroundAbilityBonuses) > 3
+                                ? 'bg-red-500/15 text-red-500'
+                                : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {getBackgroundBonusTotal(character.backgroundAbilityBonuses)} / 3 pts
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onChange({ ...character, backgroundAbilityBonuses: {} })}
+                          className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)] hover:text-[var(--ddb-red)] cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      </div>
                     </div>
                     <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                      {ABILITIES.map((ab) => (
-                        <div key={ab.key} className="text-center">
-                          <label className="block text-[10px] font-bold text-[var(--ddb-text-muted)]">{ab.short}</label>
-                          <select
-                            value={character.backgroundAbilityBonuses?.[ab.key] || 0}
-                            onChange={(e) =>
-                              onChange({
-                                ...character,
-                                backgroundAbilityBonuses: {
-                                  ...character.backgroundAbilityBonuses,
-                                  [ab.key]: parseInt(e.target.value, 10)
-                                }
-                              })
-                            }
-                            className="w-full py-1 rounded border text-center font-bold"
-                            style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                          >
-                            <option value={0}>0</option>
-                            <option value={1}>+1</option>
-                            <option value={2}>+2</option>
-                          </select>
-                        </div>
-                      ))}
+                      {ABILITIES.map((ab) => {
+                        const currentVal = character.backgroundAbilityBonuses?.[ab.key] || 0;
+                        const totalWithoutBg = computed.abilities[ab.key].total - currentVal;
+                        const allowedVals = getAllowedBackgroundBonusValues(
+                          character.backgroundAbilityBonuses || {},
+                          ab.key,
+                          totalWithoutBg,
+                          selectedBgObj.abilityOptions,
+                          strictRules
+                        );
+                        const lockedOut = strictRules && allowedVals.length === 1 && currentVal === 0;
+                        return (
+                          <div key={ab.key} className="text-center">
+                            <label className={`block text-[10px] font-bold ${lockedOut ? 'opacity-40' : 'text-[var(--ddb-text-muted)]'}`}>
+                              {ab.short}
+                            </label>
+                            <select
+                              disabled={lockedOut}
+                              value={currentVal}
+                              onChange={(e) =>
+                                onChange({
+                                  ...character,
+                                  backgroundAbilityBonuses: {
+                                    ...character.backgroundAbilityBonuses,
+                                    [ab.key]: parseInt(e.target.value, 10)
+                                  }
+                                })
+                              }
+                              className="w-full py-1 rounded border text-center font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+                              style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                            >
+                              {[0, 1, 2].map((v) => (
+                                <option key={v} value={v} disabled={!allowedVals.includes(v)}>
+                                  {v === 0 ? '0' : `+${v}`}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -1516,12 +1623,13 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                       {character.abilityMethod === 'standard' ? (
                         <select
                           value={base}
-                          onChange={(e) =>
-                            onChange({
-                              ...character,
-                              baseAbilities: { ...character.baseAbilities, [ab.key]: parseInt(e.target.value, 10) }
-                            })
-                          }
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10);
+                            const nextBase = strictRules
+                              ? assignStandardArrayScore(character.baseAbilities, ab.key, val)
+                              : { ...character.baseAbilities, [ab.key]: val };
+                            onChange({ ...character, baseAbilities: nextBase });
+                          }}
                           className="w-full py-0.5 px-1 rounded border text-center font-bold"
                           style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                         >
@@ -1541,22 +1649,34 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                           className="w-full py-0.5 px-1 rounded border text-center font-bold"
                           style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                         >
-                          {Object.entries(POINT_BUY_COSTS).map(([score, cost]) => (
-                            <option key={score} value={score}>{score} ({cost}pt)</option>
-                          ))}
+                          {(() => {
+                            const allowed = strictRules
+                              ? getAllowedPointBuyScores(character.baseAbilities, ab.key)
+                              : Object.keys(POINT_BUY_COSTS).map(Number);
+                            return Object.entries(POINT_BUY_COSTS).map(([score, cost]) => {
+                              const num = parseInt(score, 10);
+                              return (
+                                <option key={score} value={score} disabled={!allowed.includes(num)}>
+                                  {score} ({cost}pt)
+                                </option>
+                              );
+                            });
+                          })()}
                         </select>
                       ) : (
                         <input
                           type="number"
                           min={3}
-                          max={20}
+                          max={strictRules ? 18 : 30}
                           value={base}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const raw = parseInt(e.target.value, 10) || 10;
+                            const clamped = strictRules ? Math.min(18, Math.max(3, raw)) : raw;
                             onChange({
                               ...character,
-                              baseAbilities: { ...character.baseAbilities, [ab.key]: parseInt(e.target.value, 10) || 10 }
-                            })
-                          }
+                              baseAbilities: { ...character.baseAbilities, [ab.key]: clamped }
+                            });
+                          }}
                           className="w-full py-0.5 px-1 rounded border text-center font-bold bg-transparent"
                           style={{ borderColor: 'var(--ddb-border)' }}
                         />
@@ -1900,6 +2020,30 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                 <div className="text-xl font-extrabold">+{computed.proficiencyBonus}</div>
               </div>
             </div>
+            {/* PHB Compliance Checklist */}
+            <div className="max-w-md mx-auto text-left space-y-1.5">
+              {phbIssues.length === 0 ? (
+                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center justify-center gap-2">
+                  <Check className="w-4 h-4" /> All PHB Character Creation Rules Verified!
+                </div>
+              ) : (
+                phbIssues.map((issue, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setTab(issue.step)}
+                    className={`w-full text-left p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                      issue.severity === 'error'
+                        ? 'bg-red-500/10 border-red-500/40 text-red-500'
+                        : 'bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    <span className="font-semibold">{issue.message}</span>
+                    <span className="text-[10px] font-bold uppercase underline shrink-0">Fix</span>
+                  </button>
+                ))
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 onClick={onViewSheet}

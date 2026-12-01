@@ -12,6 +12,7 @@ import {
 import type { CompendiumCatalog } from '../types/compendium';
 import type { DiceRollRequest } from '../types/dice';
 import { computeCharacter, formatSigned } from '../engine/characterCalculator';
+import { getMaxAttunementSlots } from '../engine/rulesValidator';
 import { exportToMistWalkerJson } from '../engine/characterFactory';
 import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
@@ -1727,23 +1728,30 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                           </button>
                           <div className="text-[10px] text-[var(--ddb-text-muted)]">
                             {item.weight * item.quantity} lb
-                            {item.requiresAttunement && (
-                              <button
-                                onClick={() =>
-                                  onChange({
-                                    ...character,
-                                    inventory: character.inventory.map((x) =>
-                                      x.id === item.id ? { ...x, attuned: !x.attuned } : x
-                                    )
-                                  })
-                                }
-                                className={`ml-2 px-1.5 py-0.2 rounded font-bold uppercase cursor-pointer ${
-                                  item.attuned ? 'bg-purple-600 text-white' : 'border border-purple-400 text-purple-500'
-                                }`}
-                              >
-                                {item.attuned ? 'Attuned' : 'Attune'}
-                              </button>
-                            )}
+                            {item.requiresAttunement && (() => {
+                              const maxAttune = getMaxAttunementSlots(character);
+                              const attuneBlocked = !item.attuned && computed.attunement.used >= maxAttune;
+                              return (
+                                <button
+                                  disabled={attuneBlocked}
+                                  title={attuneBlocked ? `Attunement cap reached (${computed.attunement.used}/${maxAttune})` : 'Toggle Attunement'}
+                                  onClick={() => {
+                                    if (attuneBlocked) return;
+                                    onChange({
+                                      ...character,
+                                      inventory: character.inventory.map((x) =>
+                                        x.id === item.id ? { ...x, attuned: !x.attuned } : x
+                                      )
+                                    });
+                                  }}
+                                  className={`ml-2 px-1.5 py-0.2 rounded font-bold uppercase cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                                    item.attuned ? 'bg-purple-600 text-white' : 'border border-purple-400 text-purple-500'
+                                  }`}
+                                >
+                                  {item.attuned ? 'Attuned' : 'Attune'}
+                                </button>
+                              );
+                            })()}
                           </div>
                         </div>
                       </div>
