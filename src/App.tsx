@@ -14,6 +14,7 @@ import {
   signInWithGoogle,
   signOutPlayer,
   subscribeAuth,
+  updateGuestDisplayName,
   type PlayerIdentity
 } from './services/storageAdapter';
 import { CharacterBuilder } from './builder/CharacterBuilder';
@@ -22,10 +23,13 @@ import { CobaltSyncModal } from './components/CobaltSyncModal';
 import { DiceTray } from './components/DiceTray';
 import {
   BookOpen,
+  Check,
+  Cloud,
   LogIn,
   LogOut,
   Moon,
   Plus,
+  Search,
   Shield,
   Sparkles,
   Sun,
@@ -56,6 +60,9 @@ export function App() {
   const [catalog, setCatalog] = useState<CompendiumCatalog>(EMPTY_CATALOG);
   const [cobaltModalOpen, setCobaltModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [rosterFilter, setRosterFilter] = useState<'all' | 'mine'>('all');
+  const [rosterSearch, setRosterSearch] = useState('');
 
   // Dice state
   const [rollMode, setRollMode] = useState<RollMode>('normal');
@@ -126,7 +133,17 @@ export function App() {
     saveTimerRef.current = window.setTimeout(async () => {
       await saveCharacter(updated);
       setSaving(false);
+      setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     }, 350);
+  };
+
+  const handleManualSave = async () => {
+    if (!activeCharacter) return;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    setSaving(true);
+    await saveCharacter(activeCharacter);
+    setSaving(false);
+    setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
   };
 
   const handleCreateCharacter = async () => {
@@ -203,7 +220,23 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-2.5">
-          {saving && <span className="text-[11px] text-emerald-400 font-semibold">Saving...</span>}
+          {activeCharacter && view !== 'roster' && (
+            <button
+              onClick={handleManualSave}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-950/50 hover:bg-emerald-900/60 text-[11px] font-bold text-emerald-300 cursor-pointer"
+              title="Saved permanently on the server"
+            >
+              {saving ? (
+                <>
+                  <Cloud className="w-3.5 h-3.5 animate-pulse" /> Saving...
+                </>
+              ) : (
+                <>
+                  <Check className="w-3.5 h-3.5" /> {lastSavedAt ? `Saved ${lastSavedAt}` : 'Saved'}
+                </>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => setDarkMode((d) => !d)}
@@ -267,6 +300,58 @@ export function App() {
               </div>
             </div>
 
+            {/* Player Handle + Roster Filter & Search */}
+            <div
+              className="p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3"
+              style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setRosterFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase cursor-pointer ${
+                    rosterFilter === 'all' ? 'bg-[var(--ddb-red)] text-white' : 'bg-black/5 dark:bg-white/5 text-[var(--ddb-text-muted)]'
+                  }`}
+                >
+                  All Saved ({characters.length})
+                </button>
+                <button
+                  onClick={() => setRosterFilter('mine')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase cursor-pointer ${
+                    rosterFilter === 'mine' ? 'bg-[var(--ddb-red)] text-white' : 'bg-black/5 dark:bg-white/5 text-[var(--ddb-text-muted)]'
+                  }`}
+                >
+                  My Characters ({characters.filter((c) => c.ownerId === player?.uid).length})
+                </button>
+                {player && (
+                  <label className="flex items-center gap-1.5 text-xs text-[var(--ddb-text-muted)] ml-1">
+                    <span className="font-bold uppercase text-[10px]">Player Name:</span>
+                    <input
+                      type="text"
+                      value={player.displayName}
+                      onChange={(e) => {
+                        const updated = updateGuestDisplayName(e.target.value);
+                        setPlayer(updated);
+                      }}
+                      className="px-2 py-1 rounded border bg-transparent text-xs font-bold text-[var(--ddb-text)] w-32"
+                      style={{ borderColor: 'var(--ddb-border)' }}
+                      placeholder="Your name..."
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--ddb-text-muted)]" />
+                <input
+                  value={rosterSearch}
+                  onChange={(e) => setRosterSearch(e.target.value)}
+                  placeholder="Search saved characters..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border bg-transparent text-xs"
+                  style={{ borderColor: 'var(--ddb-border)' }}
+                />
+              </div>
+            </div>
+
             {characters.length === 0 ? (
               <div
                 className="rounded-2xl border-2 border-dashed p-12 text-center space-y-4"
@@ -275,7 +360,7 @@ export function App() {
                 <Users className="w-12 h-12 mx-auto text-[var(--ddb-red)] opacity-80" />
                 <h2 className="text-xl font-display font-bold">No Characters Yet</h2>
                 <p className="text-sm text-[var(--ddb-text-muted)] max-w-md mx-auto">
-                  Launch the 6-step D&amp;D Beyond-style Character Builder to craft your first hero with full automatic calculations, spells, inventory, and dice rolling.
+                  Launch the 5-step D&amp;D Beyond-style Character Builder to craft your first hero — every creation is automatically saved on the server so you can access it later from any device.
                 </p>
                 <button
                   onClick={handleCreateCharacter}
@@ -286,7 +371,19 @@ export function App() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {characters.map((ch) => {
+                {characters
+                  .filter((ch) => (rosterFilter === 'mine' ? ch.ownerId === player?.uid : true))
+                  .filter((ch) => {
+                    const q = rosterSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      ch.name.toLowerCase().includes(q) ||
+                      (ch.speciesName || '').toLowerCase().includes(q) ||
+                      (ch.ownerName || '').toLowerCase().includes(q) ||
+                      ch.classes.some((c) => c.className.toLowerCase().includes(q))
+                    );
+                  })
+                  .map((ch) => {
                   const comp = computeCharacter(ch);
                   return (
                     <div

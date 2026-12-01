@@ -1,16 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app';
 import {
-  getFirestore,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-  deleteDoc,
-  query,
-  where
-} from 'firebase/firestore';
-import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
@@ -28,6 +17,7 @@ export interface PlayerIdentity {
 }
 
 const LOCAL_GUEST_KEY = 'forgebeyond_guest_identity';
+const LOCAL_CHARS_KEY = 'forgebeyond_cached_characters';
 
 function getFirebaseConfig() {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
@@ -45,10 +35,9 @@ function getFirebaseConfig() {
 
 const fbConfig = getFirebaseConfig();
 const fbApp = fbConfig ? (getApps()[0] || initializeApp(fbConfig)) : null;
-const fbDb = fbApp ? getFirestore(fbApp) : null;
 const fbAuth = fbApp ? getAuth(fbApp) : null;
 
-export const isFirebaseEnabled = Boolean(fbApp && fbDb);
+export const isFirebaseEnabled = Boolean(fbApp && fbAuth);
 
 export function getOrCreateGuestIdentity(): PlayerIdentity {
   try {
@@ -64,6 +53,18 @@ export function getOrCreateGuestIdentity(): PlayerIdentity {
     localStorage.setItem(LOCAL_GUEST_KEY, JSON.stringify(guest));
   } catch {}
   return guest;
+}
+
+export function updateGuestDisplayName(displayName: string): PlayerIdentity {
+  const current = getOrCreateGuestIdentity();
+  const updated: PlayerIdentity = {
+    ...current,
+    displayName: displayName.trim() || 'Adventurer'
+  };
+  try {
+    localStorage.setItem(LOCAL_GUEST_KEY, JSON.stringify(updated));
+  } catch {}
+  return updated;
 }
 
 export function subscribeAuth(cb: (user: PlayerIdentity) => void): () => void {
@@ -102,59 +103,48 @@ export async function signOutPlayer(): Promise<void> {
   if (fbAuth) await signOut(fbAuth);
 }
 
-// Pluggable Storage Adapter:
-// 1. Firestore (when configured) for permanent cloud persistence across Render redeploys
-// 2. Hosted Express API (/api/characters) for standalone server & shareable URLs
-// 3. localStorage mirror for instant offline resilience
-
-const COLLECTION_NAME = 'forgebeyond_characters';
-
-export async function listCharacters(ownerId: string): Promise<CharacterSheetData[]> {
-  const byId = new Map<string, CharacterSheetData>();
-
-  // Hosted Express API
+function readLocalCache(): CharacterSheetData[] {
   try {
-    const res = await fetch(`/api/characters?ownerId=${encodeURIComponent(ownerId)}`);
+    const raw = localStorage.getItem(LOCAL_CHARS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalCache(list: CharacterSheetData[]) {
+  try {
+    localStorage.setItem(LOCAL_CHARS_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+// Server-first persistence:
+// The Render Express server (/api/characters) is permanently backed by Google Cloud Firestore,
+// so every player creation survives Render restarts & is accessible from any device.
+
+export async function listCharacters(ownerId?: string): Promise<CharacterSheetData[]> {
+  try {
+    const url = ownerId ? `/api/characters?ownerId=${encodeURIComponent(ownerId)}` : '/api/characters';
+    const res = await fetch(url);
     if (res.ok) {
       const json = await res.json();
-      for (const c of json.characters || []) byId.set(c.id, c);
+      const serverList: CharacterSheetData[] = json.characters || [];
+      writeLocalCache(serverList);
+      return serverList;
     }
   } catch {}
-
-  // Firestore cloud mirror
-  if (fbDb) {
-    try {
-      const q = query(collection(fbDb, COLLECTION_NAME), where('ownerId', '==', ownerId));
-      const snap = await getDocs(q);
-      snap.forEach((d: any) => {
-        const data = d.data() as CharacterSheetData;
-        byId.set(data.id, data);
-      });
-    } catch (err) {
-      console.warn('[StorageAdapter] Firestore list fallback:', err);
-    }
-  }
-
-  return Array.from(byId.values()).sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  );
+  return readLocalCache();
 }
 
 export async function loadCharacterById(id: string): Promise<CharacterSheetData | null> {
-  if (fbDb) {
-    try {
-      const snap = await getDoc(doc(fbDb, COLLECTION_NAME, id));
-      if (snap.exists()) return snap.data() as CharacterSheetData;
-    } catch {}
-  }
   try {
     const res = await fetch(`/api/characters/${encodeURIComponent(id)}`);
     if (res.ok) {
       const json = await res.json();
-      return json.character || null;
+      if (json.character) return json.character;
     }
   } catch {}
-  return null;
+  return readLocalCache().find((c) => c.id === id) || null;
 }
 
 export async function saveCharacter(character: CharacterSheetData): Promise<CharacterSheetData> {
@@ -163,24 +153,25 @@ export async function saveCharacter(character: CharacterSheetData): Promise<Char
     updatedAt: new Date().toISOString()
   };
 
-  // Save to Express API
   try {
-    await fetch(`/api/characters/${encodeURIComponent(stamped.id)}`, {
+    const res = await fetch(`/api/characters/${encodeURIComponent(stamped.id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ character: stamped })
     });
-  } catch {}
-
-  // Save to Firestore when configured
-  if (fbDb) {
-    try {
-      await setDoc(doc(fbDb, COLLECTION_NAME, stamped.id), JSON.parse(JSON.stringify(stamped)));
-    } catch (err) {
-      console.warn('[StorageAdapter] Firestore save warning:', err);
+    if (res.ok) {
+      const json = await res.json();
+      const saved = json.character || stamped;
+      const local = readLocalCache().filter((c) => c.id !== saved.id);
+      writeLocalCache([saved, ...local]);
+      return saved;
     }
+  } catch (err) {
+    console.warn('[StorageAdapter] Server save failed, cached locally:', err);
   }
 
+  const local = readLocalCache().filter((c) => c.id !== stamped.id);
+  writeLocalCache([stamped, ...local]);
   return stamped;
 }
 
@@ -188,9 +179,5 @@ export async function removeCharacter(id: string): Promise<void> {
   try {
     await fetch(`/api/characters/${encodeURIComponent(id)}`, { method: 'DELETE' });
   } catch {}
-  if (fbDb) {
-    try {
-      await deleteDoc(doc(fbDb, COLLECTION_NAME, id));
-    } catch {}
-  }
+  writeLocalCache(readLocalCache().filter((c) => c.id !== id));
 }

@@ -4,10 +4,11 @@ import cors from 'cors';
 import compression from 'compression';
 import path from 'path';
 import fs from 'fs';
-import { getCachedCatalog, getCobaltStatus, initCompendiumStore, syncCatalogFromDdb } from './cobaltSync';
+import { getCachedCatalog, getCobaltStatus, syncCatalogFromDdb } from './cobaltSync';
 import {
   deleteCharacterById,
   getCharacterById,
+  isCloudPersistenceEnabled,
   listAllCharacters,
   upsertCharacter
 } from './characterStore';
@@ -21,7 +22,12 @@ app.use(express.json({ limit: '5mb' }));
 
 // Health check
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'ddb-character-builder', timestamp: new Date().toISOString() });
+  res.json({
+    ok: true,
+    service: 'ddb-character-builder',
+    cloudPersistence: isCloudPersistenceEnabled(),
+    timestamp: new Date().toISOString()
+  });
 });
 
 // Cobalt & Compendium routes
@@ -49,37 +55,58 @@ app.post('/api/cobalt/sync', async (req, res) => {
   }
 });
 
-// Character CRUD routes (local/hosted JSON store; frontend also mirrors to Firestore when configured)
-app.get('/api/characters', (req, res) => {
-  const ownerId = typeof req.query.ownerId === 'string' ? req.query.ownerId : undefined;
-  res.json({ characters: listAllCharacters(ownerId) });
-});
-
-app.get('/api/characters/:id', (req, res) => {
-  const char = getCharacterById(req.params.id);
-  if (!char) return res.status(404).json({ error: 'Character not found' });
-  res.json({ character: char });
-});
-
-app.post('/api/characters', (req, res) => {
-  const payload = req.body?.character || req.body;
-  if (!payload || !payload.id) {
-    return res.status(400).json({ error: 'Character payload with id is required' });
+// Character CRUD routes (permanently backed by Firestore cloud storage + local cache)
+app.get('/api/characters', async (req, res) => {
+  try {
+    const ownerId = typeof req.query.ownerId === 'string' ? req.query.ownerId : undefined;
+    const characters = await listAllCharacters(ownerId);
+    res.json({ characters });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to load characters' });
   }
-  const saved = upsertCharacter(payload);
-  res.json({ character: saved });
 });
 
-app.put('/api/characters/:id', (req, res) => {
-  const payload = req.body?.character || req.body;
-  if (!payload) return res.status(400).json({ error: 'Character payload required' });
-  const saved = upsertCharacter({ ...payload, id: req.params.id });
-  res.json({ character: saved });
+app.get('/api/characters/:id', async (req, res) => {
+  try {
+    const char = await getCharacterById(req.params.id);
+    if (!char) return res.status(404).json({ error: 'Character not found' });
+    res.json({ character: char });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to load character' });
+  }
 });
 
-app.delete('/api/characters/:id', (req, res) => {
-  const removed = deleteCharacterById(req.params.id);
-  res.json({ success: removed });
+app.post('/api/characters', async (req, res) => {
+  try {
+    const payload = req.body?.character || req.body;
+    if (!payload || !payload.id) {
+      return res.status(400).json({ error: 'Character payload with id is required' });
+    }
+    const saved = await upsertCharacter(payload);
+    res.json({ character: saved });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to save character' });
+  }
+});
+
+app.put('/api/characters/:id', async (req, res) => {
+  try {
+    const payload = req.body?.character || req.body;
+    if (!payload) return res.status(400).json({ error: 'Character payload required' });
+    const saved = await upsertCharacter({ ...payload, id: req.params.id });
+    res.json({ character: saved });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to save character' });
+  }
+});
+
+app.delete('/api/characters/:id', async (req, res) => {
+  try {
+    const removed = await deleteCharacterById(req.params.id);
+    res.json({ success: removed });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to delete character' });
+  }
 });
 
 // Serve Vite production build if present
@@ -92,10 +119,6 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-initCompendiumStore()
-  .catch((err) => console.warn('[ForgeBeyond] Startup hydration warning:', err))
-  .finally(() => {
-    app.listen(PORT, () => {
-      console.log(`[ForgeBeyond] Standalone D&D 5e Character Builder API listening on http://localhost:${PORT}`);
-    });
-  });
+app.listen(PORT, () => {
+  console.log(`[ForgeBeyond] Standalone D&D 5e Character Builder API listening on http://localhost:${PORT}`);
+});
