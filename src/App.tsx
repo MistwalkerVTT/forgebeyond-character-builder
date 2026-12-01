@@ -6,6 +6,7 @@ import { createBlankCharacter } from './engine/characterFactory';
 import { computeCharacter } from './engine/characterCalculator';
 import { evaluateDiceRoll } from './engine/diceEngine';
 import {
+  completeGoogleRedirectIfNeeded,
   listCharacters,
   loadCharacterById,
   removeCharacter,
@@ -84,6 +85,9 @@ export function App() {
 
   useEffect(() => {
     fetchCatalog();
+    completeGoogleRedirectIfNeeded().then((u) => {
+      if (u) setPlayer(u);
+    });
     const unsub = subscribeAuth((id) => setPlayer(id));
     return unsub;
   }, [fetchCatalog]);
@@ -248,6 +252,14 @@ export function App() {
 
           {player && (
             <div className="flex items-center gap-2 text-xs">
+              {player.photoURL && !player.isGuest && (
+                <img
+                  src={player.photoURL}
+                  alt={player.displayName}
+                  className="w-7 h-7 rounded-full border border-slate-500 object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              )}
               <span className="hidden md:inline text-slate-300 font-medium">{player.displayName}</span>
               {player.isGuest ? (
                 <button

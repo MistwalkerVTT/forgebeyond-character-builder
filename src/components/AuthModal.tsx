@@ -57,11 +57,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthentic
     } catch (err: any) {
       const code = err?.code || '';
       if (code === 'auth/unauthorized-domain') {
-        setError('Google Sign-In is not enabled for this domain yet. Please use Username & Password above — it saves to the same cloud server!');
+        setError(
+          'Add forgebeyond-character-builder.onrender.com under Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In on this domain.'
+        );
       } else if (code === 'auth/popup-closed-by-user') {
         setError('Google sign-in popup was closed.');
       } else {
-        setError(err?.message || 'Google sign-in failed. Use Username & Password above.');
+        setError(err?.message || 'Google sign-in failed.');
       }
     } finally {
       setLoading(false);
@@ -84,7 +86,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthentic
         >
           <div className="flex items-center gap-2 font-display font-bold text-base">
             <Shield className="w-5 h-5 text-[var(--ddb-red)]" />
-            Player Account
+            Sign In to ForgeBeyond
           </div>
           <button onClick={onClose} className="p-1 hover:bg-white/10 rounded cursor-pointer">
             <X className="w-5 h-5" />
@@ -92,6 +94,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthentic
         </div>
 
         <div className="p-5 pb-safe space-y-4">
+          {/* Primary Google Sign-In Button */}
+          {isFirebaseEnabled && (
+            <>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleGoogle}
+                className="w-full py-2.5 px-4 rounded-xl border bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm flex items-center justify-center gap-3 shadow-sm transition disabled:opacity-50 cursor-pointer"
+                style={{ borderColor: '#dadce0' }}
+              >
+                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z" />
+                  <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
+                  <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
+                </svg>
+                <span>Continue with Google</span>
+              </button>
+
+              <div className="flex items-center gap-2 text-[10px] uppercase font-bold text-[var(--ddb-text-muted)]">
+                <div className="flex-1 h-px bg-black/10 dark:bg-white/10" />
+                <span>or with username &amp; password</span>
+                <div className="flex-1 h-px bg-black/10 dark:bg-white/10" />
+              </div>
+            </>
+          )}
+
           {/* Mode Tabs */}
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-black/5 dark:bg-white/5">
             <button
@@ -178,26 +207,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthentic
               {loading ? 'Please wait...' : mode === 'register' ? 'Create Account & Sign In' : 'Sign In'}
             </button>
           </form>
-
-          {isFirebaseEnabled && (
-            <>
-              <div className="flex items-center gap-2 text-[10px] uppercase font-bold text-[var(--ddb-text-muted)]">
-                <div className="flex-1 h-px bg-black/10 dark:bg-white/10" />
-                <span>or</span>
-                <div className="flex-1 h-px bg-black/10 dark:bg-white/10" />
-              </div>
-
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleGoogle}
-                className="w-full py-2 rounded-lg border text-xs font-bold uppercase hover:border-sky-500 transition cursor-pointer"
-                style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-              >
-                Continue with Google
-              </button>
-            </>
-          )}
 
           <p className="text-[11px] text-[var(--ddb-text-muted)] text-center">
             Your account and characters are stored securely on the server so you can sign in from any phone or computer.

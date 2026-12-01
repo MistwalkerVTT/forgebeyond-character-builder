@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged
 } from 'firebase/auth';
@@ -173,14 +175,43 @@ export function subscribeAuth(cb: (user: PlayerIdentity) => void): () => void {
 
 export async function signInWithGoogle(): Promise<PlayerIdentity | null> {
   if (!fbAuth) return null;
-  const res = await signInWithPopup(fbAuth, new GoogleAuthProvider());
-  return {
-    uid: res.user.uid,
-    displayName: res.user.displayName || res.user.email || 'Player',
-    email: res.user.email || undefined,
-    photoURL: res.user.photoURL || undefined,
-    isGuest: false
-  };
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    const res = await signInWithPopup(fbAuth, provider);
+    localStorage.removeItem(LOCAL_SESSION_TOKEN_KEY);
+    localStorage.removeItem(LOCAL_SESSION_USER_KEY);
+    return {
+      uid: res.user.uid,
+      displayName: res.user.displayName || res.user.email || 'Player',
+      email: res.user.email || undefined,
+      photoURL: res.user.photoURL || undefined,
+      isGuest: false
+    };
+  } catch (err: any) {
+    if (err?.code === 'auth/popup-blocked') {
+      await signInWithRedirect(fbAuth, provider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function completeGoogleRedirectIfNeeded(): Promise<PlayerIdentity | null> {
+  if (!fbAuth) return null;
+  try {
+    const res = await getRedirectResult(fbAuth);
+    if (res?.user) {
+      return {
+        uid: res.user.uid,
+        displayName: res.user.displayName || res.user.email || 'Player',
+        email: res.user.email || undefined,
+        photoURL: res.user.photoURL || undefined,
+        isGuest: false
+      };
+    }
+  } catch {}
+  return null;
 }
 
 export async function signOutPlayer(): Promise<PlayerIdentity> {
