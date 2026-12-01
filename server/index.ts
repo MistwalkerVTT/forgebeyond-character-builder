@@ -12,6 +12,7 @@ import {
   listAllCharacters,
   upsertCharacter
 } from './characterStore';
+import { loginAccount, registerAccount, verifySessionToken } from './authStore';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4177);
@@ -28,6 +29,35 @@ app.get('/api/health', (_req, res) => {
     cloudPersistence: isCloudPersistenceEnabled(),
     timestamp: new Date().toISOString()
   });
+});
+
+// Player Account Auth routes (cloud-backed in Firestore)
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const { username, password, displayName } = req.body || {};
+    const result = await registerAccount(String(username || ''), String(password || ''), displayName ? String(displayName) : undefined);
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Registration failed' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    const result = await loginAccount(String(username || ''), String(password || ''));
+    res.json(result);
+  } catch (err: any) {
+    res.status(401).json({ error: err?.message || 'Invalid credentials' });
+  }
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const user = verifySessionToken(token);
+  if (!user) return res.status(401).json({ error: 'Not signed in' });
+  res.json({ user });
 });
 
 // Cobalt & Compendium routes

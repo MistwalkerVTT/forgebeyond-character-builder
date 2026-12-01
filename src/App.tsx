@@ -6,12 +6,10 @@ import { createBlankCharacter } from './engine/characterFactory';
 import { computeCharacter } from './engine/characterCalculator';
 import { evaluateDiceRoll } from './engine/diceEngine';
 import {
-  isFirebaseEnabled,
   listCharacters,
   loadCharacterById,
   removeCharacter,
   saveCharacter,
-  signInWithGoogle,
   signOutPlayer,
   subscribeAuth,
   updateGuestDisplayName,
@@ -20,6 +18,7 @@ import {
 import { CharacterBuilder } from './builder/CharacterBuilder';
 import { CharacterSheet } from './sheet/CharacterSheet';
 import { CobaltSyncModal } from './components/CobaltSyncModal';
+import { AuthModal } from './components/AuthModal';
 import { DiceTray } from './components/DiceTray';
 import {
   BookOpen,
@@ -59,6 +58,7 @@ export function App() {
   const [activeCharacter, setActiveCharacter] = useState<CharacterSheetData | null>(null);
   const [catalog, setCatalog] = useState<CompendiumCatalog>(EMPTY_CATALOG);
   const [cobaltModalOpen, setCobaltModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [rosterFilter, setRosterFilter] = useState<'all' | 'mine'>('all');
@@ -249,23 +249,26 @@ export function App() {
           {player && (
             <div className="flex items-center gap-2 text-xs">
               <span className="hidden md:inline text-slate-300 font-medium">{player.displayName}</span>
-              {isFirebaseEnabled &&
-                (player.isGuest ? (
-                  <button
-                    onClick={() => signInWithGoogle()}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white font-bold uppercase cursor-pointer"
-                  >
-                    <LogIn className="w-3.5 h-3.5" /> Sign In
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => signOutPlayer()}
-                    className="p-2 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
-                    title="Sign Out"
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </button>
-                ))}
+              {player.isGuest ? (
+                <button
+                  onClick={() => setAuthModalOpen(true)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white font-bold uppercase cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" /> Sign In
+                </button>
+              ) : (
+                <button
+                  onClick={async () => {
+                    const guest = await signOutPlayer();
+                    setPlayer(guest);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-bold uppercase cursor-pointer"
+                  title="Sign Out"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -505,6 +508,13 @@ export function App() {
         catalog={catalog}
         onClose={() => setCobaltModalOpen(false)}
         onSynced={fetchCatalog}
+      />
+
+      {/* Player Account Sign In / Create Account Modal */}
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={(signedInPlayer) => setPlayer(signedInPlayer)}
       />
     </div>
   );

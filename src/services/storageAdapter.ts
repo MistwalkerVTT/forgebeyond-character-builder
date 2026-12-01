@@ -10,6 +10,7 @@ import type { CharacterSheetData } from '../types/character';
 
 export interface PlayerIdentity {
   uid: string;
+  username?: string;
   displayName: string;
   email?: string;
   photoURL?: string;
@@ -18,6 +19,8 @@ export interface PlayerIdentity {
 
 const LOCAL_GUEST_KEY = 'forgebeyond_guest_identity';
 const LOCAL_CHARS_KEY = 'forgebeyond_cached_characters';
+const LOCAL_SESSION_TOKEN_KEY = 'forgebeyond_session_token';
+const LOCAL_SESSION_USER_KEY = 'forgebeyond_session_user';
 
 function getFirebaseConfig() {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
@@ -67,12 +70,93 @@ export function updateGuestDisplayName(displayName: string): PlayerIdentity {
   return updated;
 }
 
+export function getSavedAccountSession(): PlayerIdentity | null {
+  try {
+    const token = localStorage.getItem(LOCAL_SESSION_TOKEN_KEY);
+    const rawUser = localStorage.getItem(LOCAL_SESSION_USER_KEY);
+    if (token && rawUser) return JSON.parse(rawUser);
+  } catch {}
+  return null;
+}
+
+export async function registerNewAccount(
+  username: string,
+  password: string,
+  displayName?: string
+): Promise<PlayerIdentity> {
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password, displayName })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Could not create account');
+  const identity: PlayerIdentity = {
+    uid: data.user.uid,
+    username: data.user.username,
+    displayName: data.user.displayName,
+    isGuest: false
+  };
+  localStorage.setItem(LOCAL_SESSION_TOKEN_KEY, data.token);
+  localStorage.setItem(LOCAL_SESSION_USER_KEY, JSON.stringify(identity));
+  return identity;
+}
+
+export async function loginWithAccount(username: string, password: string): Promise<PlayerIdentity> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Invalid username or password');
+  const identity: PlayerIdentity = {
+    uid: data.user.uid,
+    username: data.user.username,
+    displayName: data.user.displayName,
+    isGuest: false
+  };
+  localStorage.setItem(LOCAL_SESSION_TOKEN_KEY, data.token);
+  localStorage.setItem(LOCAL_SESSION_USER_KEY, JSON.stringify(identity));
+  return identity;
+}
+
 export function subscribeAuth(cb: (user: PlayerIdentity) => void): () => void {
+  const saved = getSavedAccountSession();
+  if (saved) {
+    cb(saved);
+    // Verify token in background
+    const token = localStorage.getItem(LOCAL_SESSION_TOKEN_KEY);
+    if (token) {
+      fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.user) {
+            const fresh: PlayerIdentity = {
+              uid: data.user.uid,
+              username: data.user.username,
+              displayName: data.user.displayName,
+              isGuest: false
+            };
+            localStorage.setItem(LOCAL_SESSION_USER_KEY, JSON.stringify(fresh));
+            cb(fresh);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {};
+  }
+
   if (!fbAuth) {
     cb(getOrCreateGuestIdentity());
     return () => {};
   }
   return onAuthStateChanged(fbAuth, (u: any) => {
+    const acct = getSavedAccountSession();
+    if (acct) {
+      cb(acct);
+      return;
+    }
     if (u) {
       cb({
         uid: u.uid,
@@ -99,8 +183,15 @@ export async function signInWithGoogle(): Promise<PlayerIdentity | null> {
   };
 }
 
-export async function signOutPlayer(): Promise<void> {
-  if (fbAuth) await signOut(fbAuth);
+export async function signOutPlayer(): Promise<PlayerIdentity> {
+  localStorage.removeItem(LOCAL_SESSION_TOKEN_KEY);
+  localStorage.removeItem(LOCAL_SESSION_USER_KEY);
+  if (fbAuth) {
+    try {
+      await signOut(fbAuth);
+    } catch {}
+  }
+  return getOrCreateGuestIdentity();
 }
 
 function readLocalCache(): CharacterSheetData[] {
