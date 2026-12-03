@@ -76,6 +76,12 @@
 
 /* Stavros-style D&D Beyond Dark Framed Sheet Cards & Interactive Dice Pill Buttons */
 .ddb-sheet-backdrop {
+  --ddb-surface: #182028;
+  --ddb-surface-2: #11171f;
+  --ddb-border: #334155;
+  --ddb-border-strong: #64748b;
+  --ddb-text: #f1f5f9;
+  --ddb-text-muted: #94a3b8;
   background: radial-gradient(circle at 12% 18%, rgba(201, 151, 56, 0.14), transparent 45%),
               radial-gradient(circle at 88% 22%, rgba(56, 189, 248, 0.10), transparent 45%),
               linear-gradient(180deg, #1b222c 0%, #10151c 100%);
