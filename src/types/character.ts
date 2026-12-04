@@ -112,6 +112,7 @@ export interface ClassChoiceEntry {
   chosenSkills: SkillKey[];
   chosenExpertise: SkillKey[];
   fightingStyle?: string;
+  featureChoices?: Record<string, string | string[]>; // Data-driven builder choices (Invocations, Metamagic, Land Terrain, etc.)
   hpPerLevel: Record<number, number>; // manual HP rolls per class level
   asiChoices: Record<
     number,
@@ -164,6 +165,7 @@ export interface InventoryItem {
 export interface StatModifier {
   id: string;
   source: string;
+  kind?: 'bonus' | 'set' | 'resistance' | 'immunity' | 'vulnerability' | 'advantage' | 'proficiency' | 'expertise' | 'sense' | 'extraDamage';
   target:
     | 'ac'
     | 'initiative'
@@ -177,9 +179,26 @@ export interface StatModifier {
     | `abilitySet:${AbilityKey}`
     | `save:${AbilityKey}`
     | `skill:${SkillKey}`
-    | 'passivePerception';
+    | 'passivePerception'
+    | 'resistance'
+    | 'immunity'
+    | 'vulnerability'
+    | 'advantage'
+    | 'extraDamage'
+    | 'sense';
   value: number;
+  label?: string; // e.g., "Fire", "Initiative", "Saving Throws", "Darkvision 60 ft."
+  dice?: string; // e.g., "2d6" for Flame Tongue extra damage
+  damageType?: string; // e.g., "Fire", "Radiant"
+  restriction?: string;
   active?: boolean;
+}
+
+export interface SpellUpcastData {
+  dicePerLevel?: string; // e.g. "1d8" or "1d6"
+  flatPerLevel?: number;
+  extraTargetsPerLevel?: number;
+  notesByLevel?: Record<number, string>;
 }
 
 export interface CharacterSpell {
@@ -196,6 +215,8 @@ export interface CharacterSpell {
   ritual: boolean;
   description: string;
   higherLevels?: string;
+  upcastData?: SpellUpcastData;
+  cantripScaling?: boolean;
   damageDice?: string;
   damageType?: string;
   saveAbility?: AbilityKey;

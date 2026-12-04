@@ -12,6 +12,9 @@ import {
   getMaxLevelForClass
 } from '../src/engine/rulesValidator';
 import { computeUpcastEffect, getClassSpellLimits } from '../src/engine/spellScaling';
+import { getAutoResourcesForCharacter } from '../src/engine/classFeatureRules';
+import { getUnlockedSubclassSpells } from '../src/engine/subclassSpells';
+import { getBuilderChoicesForClass } from '../src/engine/builderChoices';
 
 // 1. Default Fighter Lvl 1 check
 const f = createBlankCharacter('u1', 'Tester');
@@ -138,5 +141,52 @@ const druidLimits = getClassSpellLimits(druid8, computeCharacter(druid8));
 assert.equal(druidLimits.maxPrepared, 13);
 assert.equal(druidLimits.maxCantrips, 3);
 assert.equal(druidLimits.maxSpellLevel, 4);
+
+// 8. Phase 1: Unified Modifier Engine (Resistances + Extra Weapon Damage)
+const modTest = createBlankCharacter('u1', 'Tester');
+modTest.inventory.push({
+  id: 'ft-1',
+  name: 'Flame Tongue Longsword',
+  category: 'weapon',
+  quantity: 1,
+  weight: 3,
+  equipped: true,
+  requiresAttunement: true,
+  attuned: true,
+  containerId: 'equipment',
+  damageDice: '1d8',
+  damageType: 'Slashing',
+  proficient: true,
+  modifiers: [
+    { id: 'm1', source: 'Flame Tongue', kind: 'extraDamage', target: 'extraDamage', value: 0, dice: '2d6', damageType: 'Fire' },
+    { id: 'm2', source: 'Ring of Fire Resistance', kind: 'resistance', target: 'resistance', value: 1, label: 'Fire' }
+  ]
+});
+const modComp = computeCharacter(modTest);
+assert.equal(modComp.defenses.resistances.includes('Fire'), true);
+assert.equal(modComp.attacks.some((a) => (a.notes || '').includes('+2d6 Fire')), true);
+
+// 9. Phase 2: Cantrip Scaling (Level 8 Thorn Whip = 2d6) & Structured upcastData
+const thornLvl8 = computeUpcastEffect(
+  { id: 'tw', name: 'Thorn Whip', level: 0, school: 'Transmutation', castingTime: '1 Action', range: '30 ft.', components: 'V, S, M', duration: 'Instantaneous', concentration: false, ritual: false, description: 'Increases at 5th level.', cantripScaling: true, damageDice: '1d6', damageType: 'Piercing', isAttack: true, prepared: true },
+  0,
+  8
+);
+assert.equal(thornLvl8.scaledDice, '2d6');
+
+const structuredUpcast = computeUpcastEffect(
+  { id: 'custom-bolt', name: 'Arcane Surge', level: 1, school: 'Evocation', castingTime: '1 Action', range: '60 ft.', components: 'V, S', duration: 'Instantaneous', concentration: false, ritual: false, description: '', damageDice: '2d6', damageType: 'Force', upcastData: { dicePerLevel: '1d6' }, prepared: true },
+  3,
+  8
+);
+assert.equal(structuredUpcast.scaledDice, '4d6');
+
+// 10. Phase 3, 4 & 5: Auto Class Resources, Subclass Always-Prepared Spells, Builder Choices
+druid8.classes[0].subclassName = 'Circle of the Land: Coast';
+const druidRes = getAutoResourcesForCharacter(druid8, computeCharacter(druid8));
+assert.equal(druidRes.some((r) => r.name === 'Wild Shape' && r.resetOn === 'short'), true);
+assert.equal(druidRes.some((r) => r.name === 'Natural Recovery' && r.resetOn === 'long'), true);
+assert.equal(getUnlockedSubclassSpells('Circle of the Land: Coast', 8).length, 6);
+assert.equal(getBuilderChoicesForClass(druid8.classes[0]).some((c) => c.id === 'land-terrain'), true);
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');

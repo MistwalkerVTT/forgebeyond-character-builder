@@ -146,10 +146,65 @@ function parseGenericHigherLevelRule(text?: string): SpellUpcastRule | null {
   return null;
 }
 
+export function getCantripTierMultiplier(characterLevel: number): number {
+  if (characterLevel >= 17) return 4;
+  if (characterLevel >= 11) return 3;
+  if (characterLevel >= 5) return 2;
+  return 1;
+}
+
+export function scaleCantripDice(baseDice: string | undefined, characterLevel: number): string | undefined {
+  if (!baseDice) return undefined;
+  const mult = getCantripTierMultiplier(characterLevel);
+  if (mult <= 1) return baseDice;
+  const clean = baseDice.replace(/\s+/g, '');
+  const m = clean.match(/^(\d+)d(\d+)(.*)$/i);
+  if (!m) return baseDice;
+  const baseCount = parseInt(m[1], 10);
+  const sides = parseInt(m[2], 10);
+  const rest = m[3] || '';
+  return `${baseCount * mult}d${sides}${rest}`;
+}
+
 export function getSpellUpcastRule(spell: CharacterSpell): SpellUpcastRule | null {
   if (spell.level <= 0) return null;
+
+  // 1. Prefer structured D&D Beyond atHigherLevels metadata when available
+  if (spell.upcastData) {
+    const ud = spell.upcastData;
+    const diceMatch = ud.dicePerLevel?.replace(/\s+/g, '').match(/^(\d+)d(\d+)$/i);
+    if (diceMatch) {
+      const count = parseInt(diceMatch[1], 10);
+      const sides = parseInt(diceMatch[2], 10);
+      return {
+        dicePerLevel: { count, sides, flat: ud.flatPerLevel },
+        notePerLevel: ud.notesByLevel
+          ? (extra, castLvl) => ud.notesByLevel?.[castLvl] || ud.notesByLevel?.[extra] || `+${count * extra}d${sides}`
+          : undefined,
+        summary: `+${count}d${sides}${ud.flatPerLevel ? `+${ud.flatPerLevel}` : ''} per slot level above ${spell.level}.`
+      };
+    }
+    if (ud.extraTargetsPerLevel) {
+      const per = ud.extraTargetsPerLevel;
+      return {
+        notePerLevel: (extra) => `Targets +${extra * per} additional creature${extra * per > 1 ? 's' : ''}`,
+        summary: `+${per} additional target${per > 1 ? 's' : ''} per slot level above ${spell.level}.`
+      };
+    }
+    if (ud.notesByLevel && Object.keys(ud.notesByLevel).length > 0) {
+      const firstNote = Object.values(ud.notesByLevel)[0];
+      return {
+        notePerLevel: (extra, castLvl) => ud.notesByLevel?.[castLvl] || ud.notesByLevel?.[extra] || firstNote,
+        summary: firstNote
+      };
+    }
+  }
+
+  // 2. Fallback to curated PHB table
   const key = spell.name.toLowerCase().trim();
   if (KNOWN_UPCAST_RULES[key]) return KNOWN_UPCAST_RULES[key];
+
+  // 3. Fallback to generic text regex
   return parseGenericHigherLevelRule(spell.higherLevels || spell.description);
 }
 
@@ -195,7 +250,28 @@ export interface UpcastResult {
   ruleSummary?: string;
 }
 
-export function computeUpcastEffect(spell: CharacterSpell, castLevel: number): UpcastResult {
+export function computeUpcastEffect(
+  spell: CharacterSpell,
+  castLevel: number,
+  characterLevel = 1
+): UpcastResult {
+  // Cantrip automatic tier scaling (Levels 5 / 11 / 17)
+  if (spell.level === 0) {
+    const isScalable =
+      Boolean(spell.cantripScaling) ||
+      Boolean(spell.damageDice && /5th level|11th level|17th level|cantrip upgrade/i.test(spell.description || '')) ||
+      Boolean(spell.damageDice && spell.isAttack);
+    const scaled = isScalable ? scaleCantripDice(spell.damageDice, characterLevel) : spell.damageDice;
+    const mult = getCantripTierMultiplier(characterLevel);
+    return {
+      castLevel: 0,
+      extraLevels: 0,
+      hasScaling: isScalable && mult > 1,
+      scaledDice: scaled,
+      bonusSummary: isScalable && mult > 1 ? `Cantrip scaled for Level ${characterLevel} (${mult}× dice)` : undefined
+    };
+  }
+
   const effectiveLevel = Math.max(spell.level, castLevel);
   const extraLevels = Math.max(0, effectiveLevel - spell.level);
   const rule = getSpellUpcastRule(spell);

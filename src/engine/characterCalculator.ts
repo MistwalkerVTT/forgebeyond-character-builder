@@ -106,6 +106,13 @@ export interface ComputedCharacter {
   hitDice: { die: number; total: number; used: number; remaining: number }[];
   attacks: ComputedAttack[];
   spellcasting: ComputedSpellcasting;
+  defenses: {
+    resistances: string[];
+    immunities: string[];
+    vulnerabilities: string[];
+    advantages: string[];
+    senses: string[];
+  };
   encumbrance: {
     carriedWeight: number;
     coinWeight: number;
@@ -696,6 +703,30 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
 
   const attunementUsed = (char.inventory || []).filter((i) => i.requiresAttunement && i.attuned).length;
 
+  // 12. Derived Defenses, Advantages & Senses from Unified Modifier Engine
+  const resSet = new Set<string>(char.resistances || []);
+  const immSet = new Set<string>(char.immunities || []);
+  const vulSet = new Set<string>(char.vulnerabilities || []);
+  const advSet = new Set<string>();
+  const senseSet = new Set<string>();
+  if (char.speciesDarkvision > 0) senseSet.add(`Darkvision ${char.speciesDarkvision} ft.`);
+  for (const m of activeMods) {
+    if (m.target === 'resistance' && m.label) resSet.add(m.label);
+    else if (m.target === 'immunity' && m.label) immSet.add(m.label);
+    else if (m.target === 'vulnerability' && m.label) vulSet.add(m.label);
+    else if (m.target === 'advantage' && m.label) advSet.add(`${m.label} (${m.source})`);
+    else if (m.target === 'sense' && m.label) senseSet.add(m.label);
+  }
+  // Annotate weapon attacks with any item-granted extra elemental damage (e.g. Flame Tongue +2d6 Fire)
+  for (const atk of attacks) {
+    const itemMods = atk.sourceItem?.modifiers || [];
+    const extraDmgs = itemMods.filter((m) => m.active !== false && m.target === 'extraDamage' && m.dice);
+    if (extraDmgs.length > 0) {
+      const extraTag = extraDmgs.map((e) => `+${e.dice} ${e.damageType || ''}`.trim()).join(', ');
+      atk.notes = atk.notes ? `${atk.notes} • ${extraTag}` : extraTag;
+    }
+  }
+
   const classSummary =
     char.classes.length > 0
       ? char.classes
@@ -734,6 +765,13 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
     hitDice,
     attacks,
     spellcasting,
+    defenses: {
+      resistances: Array.from(resSet),
+      immunities: Array.from(immSet),
+      vulnerabilities: Array.from(vulSet),
+      advantages: Array.from(advSet),
+      senses: Array.from(senseSet)
+    },
     encumbrance: {
       carriedWeight,
       coinWeight,

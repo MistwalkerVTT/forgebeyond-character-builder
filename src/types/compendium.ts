@@ -1,4 +1,4 @@
-import type { AbilityKey, SkillKey } from './character';
+import type { AbilityKey, SkillKey, SpellUpcastData, StatModifier } from './character';
 
 export interface CompendiumSpecies {
   id: string;
@@ -13,7 +13,7 @@ export interface CompendiumSpecies {
   avatarUrl?: string;
   abilityBonuses?: Partial<Record<AbilityKey, number>>;
   languages: string[];
-  traits: { name: string; snippet?: string; description: string }[];
+  traits: { name: string; snippet?: string; description: string; activation?: string; requiredLevel?: number }[];
   isLegacy?: boolean;
 }
 
@@ -84,6 +84,9 @@ export interface CompendiumFeat {
   snippet?: string;
   description: string;
   abilityBonuses?: Partial<Record<AbilityKey, number>>;
+  activation?: string;
+  isRepeatable?: boolean;
+  modifiers?: StatModifier[];
   isLegacy?: boolean;
 }
 
@@ -101,6 +104,8 @@ export interface CompendiumSpell {
   classes: string[];
   description: string;
   higherLevels?: string;
+  upcastData?: SpellUpcastData;
+  cantripScaling?: boolean;
   damageDice?: string;
   damageType?: string;
   saveAbility?: AbilityKey;
@@ -132,6 +137,7 @@ export interface CompendiumItem {
   attackBonus?: number;
   damageBonus?: number;
   acBonus?: number;
+  modifiers?: StatModifier[];
   source: string;
 }
 

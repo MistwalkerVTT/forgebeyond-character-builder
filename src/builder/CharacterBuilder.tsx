@@ -14,6 +14,9 @@ import {
   getPointBuySpent,
   POINT_BUY_COSTS
 } from '../engine/characterCalculator';
+import { getAutoResourcesForCharacter, mergeAutoResources } from '../engine/classFeatureRules';
+import { syncSubclassAlwaysPreparedSpells } from '../engine/subclassSpells';
+import { getBuilderChoicesForClass } from '../engine/builderChoices';
 import {
   assignStandardArrayScore,
   checkCanAddClass,
@@ -225,6 +228,9 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
     if (updated.hpCurrent > nextComp.maxHp.total || updated.hpCurrent === computed.maxHp.total) {
       updated.hpCurrent = nextComp.maxHp.total;
     }
+    // Phase 3 & 4: Auto-sync class limited-use resources & Always-Prepared subclass spells
+    updated.resources = mergeAutoResources(updated.resources, getAutoResourcesForCharacter(updated, nextComp));
+    updated.spells = syncSubclassAlwaysPreparedSpells(updated, catalog);
     onChange(updated);
   };
 
@@ -752,6 +758,111 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                       })}
                     </div>
                   </div>
+
+                  {/* Phase 5: Data-Driven Class Feature Choices (Fighting Style, Land Terrain, Invocations, Metamagic) */}
+                  {(() => {
+                    const choices = getBuilderChoicesForClass(entry);
+                    if (choices.length === 0) return null;
+                    return (
+                      <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+                        <div className="text-[11px] font-bold uppercase text-sky-600 dark:text-sky-400">
+                          Class Feature Options
+                        </div>
+                        <div className="space-y-2">
+                          {choices.map((ch) => {
+                            const rawVal = entry.featureChoices?.[ch.id];
+                            if (ch.maxSelections === 1) {
+                              const selected = typeof rawVal === 'string' ? rawVal : '';
+                              return (
+                                <div
+                                  key={ch.id}
+                                  className={`p-2.5 rounded-lg border-l-4 space-y-1.5 ${
+                                    selected ? 'border-l-emerald-500' : 'border-l-sky-500'
+                                  }`}
+                                  style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                                >
+                                  <div className="flex items-center justify-between text-xs font-bold">
+                                    <span>{ch.label}</span>
+                                    {!selected && (
+                                      <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500">
+                                        Choose an Option
+                                      </span>
+                                    )}
+                                  </div>
+                                  <select
+                                    value={selected}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      const nextPatch: Partial<ClassChoiceEntry> = {
+                                        featureChoices: { ...(entry.featureChoices || {}), [ch.id]: val }
+                                      };
+                                      if (ch.id === 'fighting-style') nextPatch.fightingStyle = val;
+                                      updateClassEntry(entry.id, nextPatch);
+                                    }}
+                                    className="w-full px-2.5 py-1.5 rounded border text-xs font-semibold"
+                                    style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                                  >
+                                    <option value="">— Choose an Option —</option>
+                                    {ch.options.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {ch.hint && <div className="text-[10px] text-[var(--ddb-text-muted)]">{ch.hint}</div>}
+                                </div>
+                              );
+                            }
+
+                            const selectedList = Array.isArray(rawVal) ? rawVal : [];
+                            return (
+                              <div
+                                key={ch.id}
+                                className={`p-2.5 rounded-lg border-l-4 space-y-2 ${
+                                  selectedList.length >= ch.maxSelections ? 'border-l-emerald-500' : 'border-l-sky-500'
+                                }`}
+                                style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                              >
+                                <div className="flex items-center justify-between text-xs font-bold">
+                                  <span>{ch.label}</span>
+                                  <span className="text-[10px] text-sky-500">
+                                    {selectedList.length} / {ch.maxSelections} selected
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {ch.options.map((opt) => {
+                                    const active = selectedList.includes(opt);
+                                    const atMax = !active && selectedList.length >= ch.maxSelections;
+                                    return (
+                                      <button
+                                        key={opt}
+                                        disabled={atMax}
+                                        onClick={() => {
+                                          const next = active
+                                            ? selectedList.filter((x) => x !== opt)
+                                            : [...selectedList, opt];
+                                          updateClassEntry(entry.id, {
+                                            featureChoices: { ...(entry.featureChoices || {}), [ch.id]: next }
+                                          });
+                                        }}
+                                        className={`px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer disabled:opacity-40 ${
+                                          active
+                                            ? 'bg-sky-600 border-sky-500 text-white'
+                                            : 'border-[var(--ddb-border)] hover:border-sky-400'
+                                        }`}
+                                      >
+                                        {opt}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* ASI / Feats */}
                   {asiLevels.length > 0 && (

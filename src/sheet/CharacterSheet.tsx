@@ -267,7 +267,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
 
   const castSpell = (sp: CharacterSheetData['spells'][number], slotLevel: number) => {
     const effectiveLevel = sp.level === 0 ? 0 : Math.max(sp.level, slotLevel);
-    const upcast = computeUpcastEffect(sp, effectiveLevel);
+    const upcast = computeUpcastEffect(sp, effectiveLevel, computed.totalLevel);
     const nextSlots = { ...character.spellSlotsUsed };
     let nextPact = character.pactSlotsUsed;
     if (effectiveLevel > 0) {
@@ -1806,6 +1806,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                                       maxDexBonus: it.maxDexBonus,
                                       stealthDisadvantage: it.stealthDisadvantage,
                                       strRequirement: it.strRequirement,
+                                      modifiers: it.modifiers,
                                       proficient: true
                                     }
                                   ]
@@ -2362,6 +2363,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
         spellcasting={computed.spellcasting}
         spellSlotsUsed={character.spellSlotsUsed || {}}
         pactSlotsUsed={character.pactSlotsUsed || 0}
+        characterLevel={computed.totalLevel}
         onCast={(sp, lvl) => castSpell(sp, lvl)}
         onRollDamage={(sp, lvl, formula) =>
           onRoll({

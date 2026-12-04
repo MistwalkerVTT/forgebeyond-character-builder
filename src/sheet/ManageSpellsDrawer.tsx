@@ -147,6 +147,8 @@ export const ManageSpellsDrawer: React.FC<ManageSpellsDrawerProps> = ({
           ritual: sp.ritual,
           description: sp.description,
           higherLevels: sp.higherLevels,
+          upcastData: sp.upcastData,
+          cantripScaling: sp.cantripScaling,
           damageDice: sp.damageDice,
           damageType: sp.damageType,
           saveAbility: sp.saveAbility,

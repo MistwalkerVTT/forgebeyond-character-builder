@@ -10,6 +10,7 @@ interface SpellDetailDrawerProps {
   spellcasting: ComputedSpellcasting;
   spellSlotsUsed: Record<number, number>;
   pactSlotsUsed: number;
+  characterLevel?: number;
   onCast: (spell: CharacterSpell, castLevel: number) => void;
   onRollDamage?: (spell: CharacterSpell, castLevel: number, formula: string) => void;
   onClose: () => void;
@@ -28,6 +29,7 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
   spellcasting,
   spellSlotsUsed,
   pactSlotsUsed,
+  characterLevel = 1,
   onCast,
   onRollDamage,
   onClose
@@ -49,7 +51,7 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
   const minLvl = spell.level;
   const maxLvl = slotOptions.length > 0 ? slotOptions[slotOptions.length - 1].level : spell.level;
   const currentSlot = slotOptions.find((o) => o.level === castLevel);
-  const upcast = computeUpcastEffect(spell, castLevel);
+  const upcast = computeUpcastEffect(spell, castLevel, characterLevel);
 
   return (
     <div

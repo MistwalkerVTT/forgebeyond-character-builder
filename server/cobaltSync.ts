@@ -1,4 +1,4 @@
-import type { AbilityKey, SkillKey } from '../src/types/character';
+import type { AbilityKey, SkillKey, SpellUpcastData, StatModifier } from '../src/types/character';
 import type {
   CompendiumBackground,
   CompendiumCatalog,
@@ -136,6 +136,93 @@ function parseSkillsFromText(text?: string): SkillKey[] {
   return found;
 }
 
+function mapActivationType(act?: any): string | undefined {
+  if (!act?.activationType) return undefined;
+  const t = Number(act.activationType);
+  if (t === 1) return 'Action';
+  if (t === 3) return 'Bonus Action';
+  if (t === 4) return 'Reaction';
+  if (t === 8) return 'Special';
+  return undefined;
+}
+
+const ABILITY_SUBTYPE_MAP: Record<string, AbilityKey> = {
+  'strength-score': 'str',
+  'dexterity-score': 'dex',
+  'constitution-score': 'con',
+  'intelligence-score': 'int',
+  'wisdom-score': 'wis',
+  'charisma-score': 'cha',
+  'strength-saving-throws': 'str',
+  'dexterity-saving-throws': 'dex',
+  'constitution-saving-throws': 'con',
+  'intelligence-saving-throws': 'int',
+  'wisdom-saving-throws': 'wis',
+  'charisma-saving-throws': 'cha'
+};
+
+function normalizeDdbModifiers(rawMods: any[], sourceName: string, idPrefix: string): StatModifier[] {
+  if (!Array.isArray(rawMods) || rawMods.length === 0) return [];
+  const out: StatModifier[] = [];
+  rawMods.forEach((m, idx) => {
+    const type = String(m?.type || '').toLowerCase();
+    const subType = String(m?.subType || '').toLowerCase();
+    const val = typeof m?.value === 'number' ? m.value : typeof m?.fixedValue === 'number' ? m.fixedValue : 0;
+    const friendly = String(m?.friendlySubtypeName || m?.subType || '').trim();
+    const restriction = typeof m?.restriction === 'string' && m.restriction.trim() ? m.restriction.trim() : undefined;
+    const id = `${idPrefix}-mod-${m?.id || idx}`;
+
+    if (type === 'bonus') {
+      if (subType === 'armor-class' && val) {
+        out.push({ id, source: sourceName, kind: 'bonus', target: 'ac', value: val, restriction });
+      } else if (subType === 'saving-throws' && val) {
+        out.push({ id, source: sourceName, kind: 'bonus', target: 'allSaves', value: val, restriction });
+      } else if (subType === 'initiative' && val) {
+        out.push({ id, source: sourceName, kind: 'bonus', target: 'initiative', value: val, restriction });
+      } else if (subType.includes('speed') && val) {
+        out.push({ id, source: sourceName, kind: 'bonus', target: 'speed', value: val, restriction });
+      } else if (subType === 'spell-save-dc' && val) {
+        out.push({ id, source: sourceName, kind: 'bonus', target: 'spellSaveDc', value: val, restriction });
+      } else if (subType === 'spell-attacks' && val) {
+        out.push({ id, source: sourceName, kind: 'bonus', target: 'spellAttack', value: val, restriction });
+      } else if (ABILITY_SUBTYPE_MAP[subType] && val) {
+        const ab = ABILITY_SUBTYPE_MAP[subType];
+        const target = subType.includes('saving-throw') ? (`save:${ab}` as const) : (`ability:${ab}` as const);
+        out.push({ id, source: sourceName, kind: 'bonus', target, value: val, restriction });
+      }
+    } else if (type === 'set') {
+      if (ABILITY_SUBTYPE_MAP[subType] && val > 0) {
+        const ab = ABILITY_SUBTYPE_MAP[subType];
+        out.push({ id, source: sourceName, kind: 'set', target: `abilitySet:${ab}`, value: val, label: friendly });
+      }
+    } else if (type === 'resistance' && friendly) {
+      out.push({ id, source: sourceName, kind: 'resistance', target: 'resistance', value: 1, label: friendly, restriction });
+    } else if (type === 'immunity' && friendly) {
+      out.push({ id, source: sourceName, kind: 'immunity', target: 'immunity', value: 1, label: friendly, restriction });
+    } else if (type === 'vulnerability' && friendly) {
+      out.push({ id, source: sourceName, kind: 'vulnerability', target: 'vulnerability', value: 1, label: friendly, restriction });
+    } else if (type === 'advantage' && friendly) {
+      out.push({ id, source: sourceName, kind: 'advantage', target: 'advantage', value: 1, label: friendly, restriction });
+    } else if (type === 'sense' && friendly) {
+      const label = val ? `${friendly} ${val} ft.` : friendly;
+      out.push({ id, source: sourceName, kind: 'sense', target: 'sense', value: val || 60, label });
+    } else if (type === 'damage' && (m?.dice?.diceString || val)) {
+      const dice = m?.dice?.diceString || (val ? String(val) : undefined);
+      out.push({
+        id,
+        source: sourceName,
+        kind: 'extraDamage',
+        target: 'extraDamage',
+        value: val,
+        dice,
+        damageType: friendly || 'Extra',
+        restriction
+      });
+    }
+  });
+  return out;
+}
+
 function normalizeSpecies(rawList: any[]): CompendiumSpecies[] {
   const out: CompendiumSpecies[] = [];
   const seen = new Set<string>();
@@ -152,13 +239,15 @@ function normalizeSpecies(rawList: any[]): CompendiumSpecies[] {
       sizeId === 2 ? 'Tiny' : sizeId === 3 ? 'Small' : sizeId === 5 ? 'Large' : 'Medium';
 
     const speed = r.weightSpeeds?.normal?.walk || 30;
-    const traits: { name: string; snippet?: string; description: string }[] = Array.isArray(r.racialTraits)
+    const traits: CompendiumSpecies['traits'] = Array.isArray(r.racialTraits)
       ? r.racialTraits
           .filter((t: any) => !t.definition?.hideInBuilder)
           .map((t: any) => ({
             name: t.definition?.name || 'Trait',
             snippet: stripHtml(t.definition?.snippet),
-            description: stripHtml(t.definition?.description)
+            description: stripHtml(t.definition?.description),
+            activation: mapActivationType(t.definition?.activation),
+            requiredLevel: typeof t.definition?.requiredLevel === 'number' ? t.definition.requiredLevel : undefined
           }))
       : [];
 
@@ -321,16 +410,70 @@ function normalizeFeats(rawList: any[]): CompendiumFeat[] {
     .filter((f) => f?.name)
     .map((f) => {
       const edition = detectEdition(f);
+      const cats: string[] = Array.isArray(f.categories) ? f.categories.map((c: any) => String(c?.name || '').toLowerCase()) : [];
+      let category: CompendiumFeat['category'] = 'General';
+      if (cats.some((c) => c.includes('origin'))) category = 'Origin';
+      else if (cats.some((c) => c.includes('fighting style'))) category = 'Fighting Style';
+      else if (cats.some((c) => c.includes('epic boon'))) category = 'Epic Boon';
+
+      const prereqParts: string[] = Array.isArray(f.prerequisites)
+        ? f.prerequisites.map((p: any) => stripHtml(p?.description || '')).filter(Boolean)
+        : [];
+
       return {
         id: `ddb-feat-${f.id}`,
         name: f.name,
         edition,
+        category,
         source: edition === '2024' ? 'D&D Beyond (2024)' : 'D&D Beyond (2014)',
+        prerequisite: prereqParts.join('; ') || undefined,
         snippet: stripHtml(f.snippet),
         description: stripHtml(f.description),
+        activation: mapActivationType(f.activation),
+        isRepeatable: Boolean(f.isRepeatable),
         isLegacy: f.isLegacy === true
       };
     });
+}
+
+function extractSpellUpcastData(def: any): SpellUpcastData | undefined {
+  const ahl = def?.atHigherLevels;
+  const defs: any[] = Array.isArray(ahl?.higherLevelDefinitions) ? ahl.higherLevelDefinitions : [];
+  const addTargets: any[] = Array.isArray(ahl?.additionalTargets) ? ahl.additionalTargets : [];
+  if (defs.length === 0 && addTargets.length === 0) return undefined;
+
+  let dicePerLevel: string | undefined;
+  let flatPerLevel: number | undefined;
+  let extraTargetsPerLevel: number | undefined;
+  const notesByLevel: Record<number, string> = {};
+
+  for (const d of defs) {
+    const lvl = typeof d?.level === 'number' ? d.level : 1;
+    if (d?.dice?.diceString && !dicePerLevel) {
+      dicePerLevel = d.dice.diceString;
+    } else if (typeof d?.value === 'number' && d.value > 0 && d.typeId === 15 && !extraTargetsPerLevel) {
+      extraTargetsPerLevel = d.value;
+    } else if (typeof d?.value === 'number' && d.value > 0 && !flatPerLevel && !dicePerLevel) {
+      flatPerLevel = d.value;
+    }
+    if (typeof d?.details === 'string' && d.details.trim()) {
+      notesByLevel[lvl] = stripHtml(d.details);
+    }
+  }
+  if (addTargets.length > 0 && !extraTargetsPerLevel) {
+    const tVal = Number(addTargets[0]?.targets || addTargets[0]?.value || 1);
+    if (tVal > 0) extraTargetsPerLevel = tVal;
+  }
+
+  if (!dicePerLevel && !flatPerLevel && !extraTargetsPerLevel && Object.keys(notesByLevel).length === 0) {
+    return undefined;
+  }
+  return {
+    dicePerLevel,
+    flatPerLevel,
+    extraTargetsPerLevel,
+    notesByLevel: Object.keys(notesByLevel).length > 0 ? notesByLevel : undefined
+  };
 }
 
 function normalizeSpells(rawList: any[], className: string): CompendiumSpell[] {
@@ -359,13 +502,18 @@ function normalizeSpells(rawList: any[], className: string): CompendiumSpell[] {
         : def.duration?.durationType || 'Instantaneous';
 
     const dmgMod = Array.isArray(def.modifiers)
-      ? def.modifiers.find((m: any) => m.type === 'damage' && m.die?.diceString)
+      ? def.modifiers.find((m: any) => (m.type === 'damage' || m.type === 'bonus') && m.die?.diceString)
       : null;
+
+    const cleanDesc = stripHtml(def.description);
+    const level = def.level ?? 0;
+    const cantripScaling = level === 0 && /5th level|11th level|17th level|cantrip upgrade/i.test(cleanDesc);
+    const upcastData = level > 0 ? extractSpellUpcastData(def) : undefined;
 
     out.push({
       id: `ddb-spell-${def.id}`,
       name: def.name,
-      level: def.level ?? 0,
+      level,
       school: def.school || 'Evocation',
       castingTime: def.activation?.activationTime
         ? `${def.activation.activationTime} ${def.activation.activationType === 3 ? 'Bonus Action' : def.activation.activationType === 4 ? 'Reaction' : 'Action'}`
@@ -376,7 +524,9 @@ function normalizeSpells(rawList: any[], className: string): CompendiumSpell[] {
       concentration: Boolean(def.concentration),
       ritual: Boolean(def.ritual),
       classes: [className],
-      description: stripHtml(def.description),
+      description: cleanDesc,
+      upcastData,
+      cantripScaling: cantripScaling || undefined,
       damageDice: dmgMod?.die?.diceString || undefined,
       damageType: dmgMod?.subType || undefined,
       saveAbility: def.saveDcAbilityId ? ABILITY_ID_MAP[def.saveDcAbilityId] : undefined,
@@ -423,7 +573,9 @@ function normalizeItems(rawList: any[]): CompendiumItem[] {
         : `${it.range} ft.`
       : undefined;
 
-    // Extract magic weapon/armor bonus from DDB grantedModifiers
+    // Extract ALL structured grantedModifiers (AC, saves, resistances, immunities, extra damage, advantage, stat sets)
+    const itemId = `ddb-item-${it.id}`;
+    const modifiers = normalizeDdbModifiers(it.grantedModifiers, it.name, itemId);
     let attackBonus: number | undefined;
     let damageBonus: number | undefined;
     let acBonus: number | undefined;
@@ -440,7 +592,7 @@ function normalizeItems(rawList: any[]): CompendiumItem[] {
     }
 
     out.push({
-      id: `ddb-item-${it.id}`,
+      id: itemId,
       name: it.name,
       category,
       weight: typeof it.weight === 'number' ? it.weight : 0,
@@ -461,6 +613,7 @@ function normalizeItems(rawList: any[]): CompendiumItem[] {
       attackBonus,
       damageBonus,
       acBonus,
+      modifiers: modifiers.length > 0 ? modifiers : undefined,
       source: 'D&D Beyond'
     });
   }
@@ -756,8 +909,22 @@ export async function syncCatalogFromDdb(userCobaltToken?: string, options: Sync
     : [];
 
   // Deep harvest ALL subclasses for every 2024 & 2014 class ID!
+  // Check both embedded parentClassId entries in rawClasses AND the /subclasses?classId= endpoint.
   const subclassesByRawId = new Map<number, CompendiumSubclass[]>();
   const rawSubclassesDump: Record<string, any[]> = {};
+
+  const embeddedSubs = rawClasses.filter((c) => c?.parentClassId);
+  for (const sc of embeddedSubs) {
+    const pid = Number(sc.parentClassId);
+    const list = rawSubclassesDump[String(pid)] || [];
+    list.push(sc);
+    rawSubclassesDump[String(pid)] = list;
+  }
+  for (const [pidStr, list] of Object.entries(rawSubclassesDump)) {
+    const pid = Number(pidStr);
+    subclassesByRawId.set(pid, normalizeSubclasses(list, `ddb-class-${pid}`));
+  }
+
   const classIdsToHarvest = rawClasses.filter((c) => c?.id && !c.parentClassId).map((c) => Number(c.id));
   const subResults = await Promise.allSettled(
     classIdsToHarvest.map((cid) =>
@@ -766,9 +933,11 @@ export async function syncCatalogFromDdb(userCobaltToken?: string, options: Sync
   );
   subResults.forEach((res, idx) => {
     const cid = classIdsToHarvest[idx];
-    if (res.status === 'fulfilled' && Array.isArray(res.value?.data)) {
-      rawSubclassesDump[String(cid)] = res.value.data;
-      subclassesByRawId.set(cid, normalizeSubclasses(res.value.data, `ddb-class-${cid}`));
+    if (res.status === 'fulfilled' && Array.isArray(res.value?.data) && res.value.data.length > 0) {
+      rawSubclassesDump[String(cid)] = [...(rawSubclassesDump[String(cid)] || []), ...res.value.data];
+      const existing = subclassesByRawId.get(cid) || [];
+      const merged = [...existing, ...normalizeSubclasses(res.value.data, `ddb-class-${cid}`)];
+      subclassesByRawId.set(cid, merged);
     }
   });
 
