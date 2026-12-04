@@ -40,6 +40,8 @@ export type InspectorTarget =
   | { kind: 'proficiencies' }
   | { kind: 'customSpell' }
   | { kind: 'customItem' }
+  | { kind: 'customAction' }
+  | { kind: 'addContainer' }
   | { kind: 'item'; itemId: string }
   | { kind: 'attack'; attack: ComputedAttack }
   | { kind: 'skill'; skillKey: SkillKey }
@@ -102,6 +104,17 @@ export const SheetInspectorDrawer: React.FC<SheetInspectorDrawerProps> = ({
   const [newProfVal, setNewProfVal] = useState('');
   const [newSenseLabel, setNewSenseLabel] = useState('');
 
+  // Custom Action & Container state
+  const [caName, setCaName] = useState('');
+  const [caActivation, setCaActivation] = useState<'action' | 'bonus' | 'reaction' | 'other'>('action');
+  const [caDice, setCaDice] = useState('1d8');
+  const [caDmgType, setCaDmgType] = useState('Bludgeoning');
+  const [caAbility, setCaAbility] = useState<AbilityKey>('str');
+  const [caRange, setCaRange] = useState('5 ft.');
+  const [caDesc, setCaDesc] = useState('');
+  const [contName, setContName] = useState('');
+  const [contIgnoresWeight, setContIgnoresWeight] = useState(false);
+
   if (!target) return null;
 
   const toggleCondition = (cond: ConditionName) => {
@@ -115,6 +128,130 @@ export const SheetInspectorDrawer: React.FC<SheetInspectorDrawerProps> = ({
   };
 
   const renderBody = () => {
+    if (target.kind === 'customAction') {
+      return (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!caName.trim()) return;
+            onChange({
+              ...character,
+              customActions: [
+                ...(character.customActions || []),
+                {
+                  id: uuidv4(),
+                  name: caName.trim(),
+                  activation: caActivation,
+                  attackType: 'melee',
+                  ability: caAbility,
+                  proficient: true,
+                  damageDice: caDice.trim() || undefined,
+                  damageType: caDmgType.trim() || undefined,
+                  range: caRange.trim() || '5 ft.',
+                  description: caDesc.trim() || 'Custom character action.'
+                }
+              ]
+            });
+            setCaName('');
+            setCaDesc('');
+            onClose();
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400">Action Name *</label>
+            <input required value={caName} onChange={(e) => setCaName(e.target.value)} placeholder="e.g. Polar Bear Shove, Breath Weapon" className="w-full mt-1 px-3 py-2 rounded border border-slate-600 bg-[#0d1218] text-white" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400">Activation</label>
+              <select value={caActivation} onChange={(e) => setCaActivation(e.target.value as any)} className="w-full mt-1 px-2.5 py-2 rounded border border-slate-600 bg-[#0d1218] text-white">
+                <option value="action">Action</option>
+                <option value="bonus">Bonus Action</option>
+                <option value="reaction">Reaction</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400">Ability</label>
+              <select value={caAbility} onChange={(e) => setCaAbility(e.target.value as AbilityKey)} className="w-full mt-1 px-2.5 py-2 rounded border border-slate-600 bg-[#0d1218] text-white">
+                {(['str', 'dex', 'con', 'int', 'wis', 'cha'] as AbilityKey[]).map((k) => (
+                  <option key={k} value={k}>{k.toUpperCase()}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400">Dice</label>
+              <input value={caDice} onChange={(e) => setCaDice(e.target.value)} placeholder="2d6" className="w-full mt-1 px-2 py-2 rounded border border-slate-600 bg-[#0d1218] text-white" />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400">Type</label>
+              <input value={caDmgType} onChange={(e) => setCaDmgType(e.target.value)} placeholder="Cold" className="w-full mt-1 px-2 py-2 rounded border border-slate-600 bg-[#0d1218] text-white" />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400">Range</label>
+              <input value={caRange} onChange={(e) => setCaRange(e.target.value)} placeholder="15 ft." className="w-full mt-1 px-2 py-2 rounded border border-slate-600 bg-[#0d1218] text-white" />
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400">Description</label>
+            <textarea rows={3} value={caDesc} onChange={(e) => setCaDesc(e.target.value)} className="w-full mt-1 px-2.5 py-2 rounded border border-slate-600 bg-[#0d1218] text-white" />
+          </div>
+          <button type="submit" className="w-full py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-extrabold uppercase cursor-pointer">
+            Add Custom Action
+          </button>
+        </form>
+      );
+    }
+
+    if (target.kind === 'addContainer') {
+      return (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!contName.trim()) return;
+            onChange({
+              ...character,
+              containers: [
+                ...(character.containers || []),
+                {
+                  id: `cont-${uuidv4().slice(0, 8)}`,
+                  name: contName.trim(),
+                  ignoresWeight: contIgnoresWeight
+                }
+              ]
+            });
+            setContName('');
+            setContIgnoresWeight(false);
+            onClose();
+          }}
+          className="space-y-4 text-xs"
+        >
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400">Container Name *</label>
+            <input required value={contName} onChange={(e) => setContName(e.target.value)} placeholder="e.g. Bag of Holding, Waterproof Satchel" className="w-full mt-1 px-3 py-2 rounded border border-slate-600 bg-[#0d1218] text-white" />
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer rounded-lg border border-slate-700 bg-[#151c25] p-3">
+            <input
+              type="checkbox"
+              checked={contIgnoresWeight}
+              onChange={(e) => setContIgnoresWeight(e.target.checked)}
+              className="accent-amber-500 w-4 h-4"
+            />
+            <div>
+              <div className="font-bold text-white">Ignores Contained Weight</div>
+              <div className="text-[10px] text-slate-400">Check for extradimensional storage like a Bag of Holding or Handy Haversack.</div>
+            </div>
+          </label>
+          <button type="submit" className="w-full py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-extrabold uppercase cursor-pointer">
+            Create Container
+          </button>
+        </form>
+      );
+    }
+
     if (target.kind === 'senses') {
       return (
         <div className="space-y-4 text-xs">
@@ -1099,7 +1236,11 @@ export const SheetInspectorDrawer: React.FC<SheetInspectorDrawerProps> = ({
             ? 'Create Homebrew Spell'
             : target.kind === 'customItem'
               ? 'Create Homebrew Item'
-              : target.kind === 'item'
+              : target.kind === 'customAction'
+                ? 'Create Custom Action'
+                : target.kind === 'addContainer'
+                  ? 'Add Inventory Container'
+                  : target.kind === 'item'
                 ? character.inventory.find((i) => i.id === target.itemId)?.name || 'Item'
                 : target.kind === 'attack'
                   ? target.attack.name

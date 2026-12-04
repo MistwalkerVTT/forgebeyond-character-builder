@@ -7,6 +7,10 @@ interface DiceTrayProps {
   onRollModeChange: (m: RollMode) => void;
   use3dDice: boolean;
   onToggle3dDice: () => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
+  campaignRoom?: string;
+  onCampaignRoomChange?: (room: string) => void;
   onRoll: (req: DiceRollRequest) => void;
   history: DiceRollResult[];
   onClearHistory: () => void;
@@ -23,6 +27,10 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
   onRollModeChange,
   use3dDice,
   onToggle3dDice,
+  soundEnabled = true,
+  onToggleSound,
+  campaignRoom = '',
+  onCampaignRoomChange,
   onRoll,
   history,
   onClearHistory,
@@ -44,18 +52,31 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
             className="hidden lg:block w-72 rounded-xl border shadow-2xl p-3 space-y-3"
             style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-1.5">
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--ddb-red)]">
                 Dice Tray
               </span>
-              <button
-                onClick={onToggle3dDice}
-                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border cursor-pointer ${
-                  use3dDice ? 'bg-amber-500/20 border-amber-500 text-amber-600 dark:text-amber-400' : 'border-[var(--ddb-border)] text-[var(--ddb-text-muted)]'
-                }`}
-              >
-                3D Dice: {use3dDice ? 'ON' : 'OFF'}
-              </button>
+              <div className="flex items-center gap-1">
+                {onToggleSound && (
+                  <button
+                    onClick={onToggleSound}
+                    className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border cursor-pointer ${
+                      soundEnabled ? 'bg-sky-500/20 border-sky-500 text-sky-400' : 'border-[var(--ddb-border)] text-[var(--ddb-text-muted)]'
+                    }`}
+                    title="Toggle Dice Sound Effects"
+                  >
+                    SFX: {soundEnabled ? 'ON' : 'OFF'}
+                  </button>
+                )}
+                <button
+                  onClick={onToggle3dDice}
+                  className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border cursor-pointer ${
+                    use3dDice ? 'bg-amber-500/20 border-amber-500 text-amber-600 dark:text-amber-400' : 'border-[var(--ddb-border)] text-[var(--ddb-text-muted)]'
+                  }`}
+                >
+                  3D: {use3dDice ? 'ON' : 'OFF'}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-1">
@@ -324,20 +345,36 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
             style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--ddb-border)' }}>
-              <span className="font-display font-bold text-sm">Game Log</span>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={onClearHistory}
-                  className="p-2 rounded hover:bg-black/5 text-[var(--ddb-text-muted)] cursor-pointer"
-                  title="Clear log"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-                <button onClick={onToggleGameLog} className="p-2 rounded hover:bg-black/5 cursor-pointer">
-                  <X className="w-4 h-4" />
-                </button>
+            <div className="px-4 py-3 border-b space-y-2" style={{ borderColor: 'var(--ddb-border)' }}>
+              <div className="flex items-center justify-between">
+                <span className="font-display font-bold text-sm">
+                  Game Log {campaignRoom ? <span className="text-[10px] text-emerald-400 font-sans ml-1">● LIVE</span> : null}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={onClearHistory}
+                    className="p-2 rounded hover:bg-black/5 text-[var(--ddb-text-muted)] cursor-pointer"
+                    title="Clear log"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  <button onClick={onToggleGameLog} className="p-2 rounded hover:bg-black/5 cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
+              {onCampaignRoomChange && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={campaignRoom}
+                    onChange={(e) => onCampaignRoomChange(e.target.value)}
+                    placeholder="Campaign Room (e.g. osmorton)"
+                    className="flex-1 px-2 py-1 rounded border text-[11px] bg-transparent"
+                    style={{ borderColor: 'var(--ddb-border)' }}
+                    title="Enter the same room name as your DM & party to share live rolls"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 pb-safe space-y-2">

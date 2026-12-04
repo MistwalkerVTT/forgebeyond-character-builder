@@ -6,6 +6,7 @@ import path from 'path';
 import fs from 'fs';
 import { getCachedCatalog, getCobaltStatus, initCompendiumStore, syncCatalogFromDdb } from './cobaltSync';
 import { importDdbCharacterByUrl } from './ddbImporter';
+import { broadcastToChannel, recordAndBroadcastCampaignRoll, registerSseClient } from './liveHub';
 import {
   deleteCharacterById,
   getCharacterById,
@@ -177,10 +178,30 @@ app.put('/api/characters/:id', async (req, res) => {
     const payload = req.body?.character || req.body;
     if (!payload) return res.status(400).json({ error: 'Character payload required' });
     const saved = await upsertCharacter({ ...payload, id: req.params.id });
+    // Push live update to every connected device & ?view=dm tab immediately
+    broadcastToChannel(`char:${req.params.id}`, { type: 'character-updated', character: saved });
     res.json({ character: saved });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Failed to save character' });
   }
+});
+
+// Real-Time SSE Streams (Live Character Sync & Shared Campaign Game Log)
+app.get('/api/live/character/:id', (req, res) => {
+  registerSseClient(`char:${req.params.id}`, res);
+});
+
+app.get('/api/live/campaign/:roomId', (req, res) => {
+  const cleanRoom = String(req.params.roomId || '').trim().toLowerCase();
+  registerSseClient(`campaign:${cleanRoom}`, res);
+});
+
+app.post('/api/live/campaign/:roomId/roll', (req, res) => {
+  const cleanRoom = String(req.params.roomId || '').trim().toLowerCase();
+  const roll = req.body?.roll;
+  if (!cleanRoom || !roll) return res.status(400).json({ error: 'roomId and roll are required' });
+  recordAndBroadcastCampaignRoll(cleanRoom, roll);
+  res.json({ ok: true });
 });
 
 app.delete('/api/characters/:id', async (req, res) => {

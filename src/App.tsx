@@ -5,6 +5,14 @@ import type { DiceRollRequest, DiceRollResult, RollMode } from './types/dice';
 import { createBlankCharacter } from './engine/characterFactory';
 import { computeCharacter } from './engine/characterCalculator';
 import { evaluateDiceRoll } from './engine/diceEngine';
+import { playDiceRollSound } from './engine/diceAudio';
+import {
+  broadcastCampaignRoll,
+  getSavedCampaignRoom,
+  setSavedCampaignRoom,
+  subscribeCampaignRolls,
+  subscribeCharacterLive
+} from './services/liveSync';
 import {
   completeGoogleRedirectIfNeeded,
   fetchAndCacheCompendium,
@@ -91,10 +99,14 @@ export function App() {
   // Dice state (3D Physics Dice ported from MistWalker ON by default!)
   const [rollMode, setRollMode] = useState<RollMode>('normal');
   const [use3dDice, setUse3dDice] = useState(true);
+  const [diceSoundEnabled, setDiceSoundEnabled] = useState(true);
+  const [campaignRoom, setCampaignRoom] = useState<string>(() => getSavedCampaignRoom());
+  const [undoStack, setUndoStack] = useState<CharacterSheetData[]>([]);
   const [rollHistory, setRollHistory] = useState<DiceRollResult[]>([]);
   const [latestRoll, setLatestRoll] = useState<DiceRollResult | null>(null);
   const [showGameLog, setShowGameLog] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
+  const lastLocalSaveAtRef = useRef<number>(0);
 
   const refreshOfflineSummary = useCallback(async () => {
     const summary = await getOfflineSummary();
@@ -194,7 +206,39 @@ export function App() {
     window.history.pushState({}, '', nextUrl);
   };
 
-  const handleCharacterChange = (updated: CharacterSheetData) => {
+  // Subscribe to real-time SSE character updates (syncs phone <-> laptop <-> ?view=dm live)
+  useEffect(() => {
+    if (!activeCharacter?.id || view === 'roster') return;
+    return subscribeCharacterLive(activeCharacter.id, (remoteChar) => {
+      // Ignore our own echo within 1.2s of a local save
+      if (Date.now() - lastLocalSaveAtRef.current < 1200) return;
+      setActiveCharacter(remoteChar);
+      setCharacters((prev) => prev.map((c) => (c.id === remoteChar.id ? remoteChar : c)));
+    });
+  }, [activeCharacter?.id, view]);
+
+  // Subscribe to Shared Campaign Room Game Log over SSE
+  useEffect(() => {
+    if (!campaignRoom.trim()) return;
+    return subscribeCampaignRolls(
+      campaignRoom,
+      (incomingRoll) => {
+        setRollHistory((prev) => (prev.some((r) => r.id === incomingRoll.id) ? prev : [incomingRoll, ...prev].slice(0, 100)));
+      },
+      (backlog) => {
+        setRollHistory((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          const merged = [...prev, ...backlog.filter((r) => !seen.has(r.id))];
+          return merged.slice(0, 100);
+        });
+      }
+    );
+  }, [campaignRoom]);
+
+  const handleCharacterChange = (updated: CharacterSheetData, skipUndo = false) => {
+    if (!skipUndo && activeCharacter && activeCharacter.id === updated.id) {
+      setUndoStack((prev) => [activeCharacter, ...prev].slice(0, 20));
+    }
     setActiveCharacter(updated);
     setCharacters((prev) => {
       const exists = prev.some((c) => c.id === updated.id);
@@ -204,12 +248,36 @@ export function App() {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     setSaving(true);
     saveTimerRef.current = window.setTimeout(async () => {
+      lastLocalSaveAtRef.current = Date.now();
       await saveCharacter(updated);
       setSaving(false);
       setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       refreshOfflineSummary();
     }, 350);
   };
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const [last, ...rest] = prev;
+      handleCharacterChange(last, true);
+      return rest;
+    });
+  }, []);
+
+  // Ctrl+Z keyboard shortcut for Sheet Undo
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && view !== 'roster') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        e.preventDefault();
+        handleUndo();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, handleUndo]);
 
   const handleManualSave = async () => {
     if (!activeCharacter) return;
@@ -243,11 +311,21 @@ export function App() {
         ...req,
         mode: req.mode || rollMode
       });
+      if (diceSoundEnabled) {
+        playDiceRollSound({
+          isNat20: result.isNat20,
+          isNat1: result.isNat1,
+          diceCount: result.dice.length
+        });
+      }
       setRollHistory((prev) => [result, ...prev].slice(0, 100));
       setLatestRoll(result);
+      if (campaignRoom.trim()) {
+        broadcastCampaignRoll(campaignRoom, result);
+      }
       return result.total;
     },
-    [rollMode]
+    [rollMode, diceSoundEnabled, campaignRoom]
   );
 
   return (
@@ -354,6 +432,16 @@ export function App() {
               </>
             )}
           </button>
+
+          {activeCharacter && view !== 'roster' && undoStack.length > 0 && !isReadOnlyDmView && (
+            <button
+              onClick={handleUndo}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/60 text-[11px] font-bold text-amber-200 cursor-pointer"
+              title="Undo last sheet edit (Ctrl+Z)"
+            >
+              ↶ Undo ({undoStack.length})
+            </button>
+          )}
 
           {activeCharacter && view !== 'roster' && (
             <button
@@ -716,6 +804,13 @@ export function App() {
         onRollModeChange={setRollMode}
         use3dDice={use3dDice}
         onToggle3dDice={() => setUse3dDice((v) => !v)}
+        soundEnabled={diceSoundEnabled}
+        onToggleSound={() => setDiceSoundEnabled((v) => !v)}
+        campaignRoom={campaignRoom}
+        onCampaignRoomChange={(room) => {
+          setCampaignRoom(room);
+          setSavedCampaignRoom(room);
+        }}
         onRoll={handleRoll}
         history={rollHistory}
         onClearHistory={() => setRollHistory([])}

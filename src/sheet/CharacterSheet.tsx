@@ -1417,6 +1417,12 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                     ))}
                   </div>
                   <button
+                    onClick={() => setInspectorTarget({ kind: 'customAction' })}
+                    className="px-2.5 py-1 rounded border border-amber-500/60 bg-amber-950/40 hover:bg-amber-600 text-amber-200 hover:text-white text-[10px] font-bold uppercase cursor-pointer"
+                  >
+                    + Custom Action
+                  </button>
+                  <button
                     onClick={() => setShowAddResource((v) => !v)}
                     className="flex items-center gap-1 text-xs font-bold text-[var(--ddb-red)] hover:underline cursor-pointer"
                   >
@@ -2257,6 +2263,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                         {c.name}
                       </button>
                     ))}
+                    <button
+                      onClick={() => setInspectorTarget({ kind: 'addContainer' })}
+                      className="px-2 py-1 rounded-md border border-dashed border-slate-500 hover:border-amber-400 text-[10px] font-bold uppercase text-slate-300 cursor-pointer"
+                      title="Create new container (e.g. Bag of Holding)"
+                    >
+                      + Container
+                    </button>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
