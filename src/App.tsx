@@ -28,6 +28,7 @@ import { AuthModal } from './components/AuthModal';
 import { OfflineModal } from './components/OfflineModal';
 import { CompendiumBrowserModal } from './components/CompendiumBrowserModal';
 import { DiceTray } from './components/DiceTray';
+import { Dice3DOverlay } from './components/Dice3DOverlay';
 import {
   BookOpen,
   Check,
@@ -87,9 +88,9 @@ export function App() {
   const [rosterFilter, setRosterFilter] = useState<'all' | 'mine'>('all');
   const [rosterSearch, setRosterSearch] = useState('');
 
-  // Dice state
+  // Dice state (3D Physics Dice ported from MistWalker ON by default!)
   const [rollMode, setRollMode] = useState<RollMode>('normal');
-  const [use3dDice, setUse3dDice] = useState(false);
+  const [use3dDice, setUse3dDice] = useState(true);
   const [rollHistory, setRollHistory] = useState<DiceRollResult[]>([]);
   const [latestRoll, setLatestRoll] = useState<DiceRollResult | null>(null);
   const [showGameLog, setShowGameLog] = useState(false);
@@ -701,6 +702,13 @@ export function App() {
           />
         )}
       </main>
+
+      {/* MistWalker 3D Physics Dice Overlay (Three.js + Cannon-es predetermined rolls) */}
+      <Dice3DOverlay
+        latestRoll={latestRoll}
+        enabled={use3dDice}
+        sheetTheme={activeCharacter?.sheetTheme}
+      />
 
       {/* Global Dice Tray, Floating Result Toast & Game Log */}
       <DiceTray
