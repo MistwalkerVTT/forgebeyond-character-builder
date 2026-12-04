@@ -17,6 +17,7 @@ import { getUnlockedSubclassSpells } from '../src/engine/subclassSpells';
 import { getBuilderChoicesForClass } from '../src/engine/builderChoices';
 import { applyWildShapeDamage, doubleDiceForCrit, getConcentrationSaveDc, getConditionRollFlags } from '../src/engine/combatAutomation';
 import { applyCurrencyTransaction, getWeaponMasteryForName, toggleCombatBuff } from '../src/engine/combatBuffs';
+import { getClassAutomationSummary, getPaladinSmiteDice } from '../src/engine/classAutomation';
 
 // 1. Default Fighter Lvl 1 check
 const f = createBlankCharacter('u1', 'Tester');
@@ -232,7 +233,7 @@ assert.equal(tx.insufficient, false);
 assert.equal(tx.next.gp, 5);
 assert.equal(tx.next.pp, 0);
 
-// 14. E2E QA Fix: Healing Spell Scaling includes Spellcasting Modifier (+WIS) & isHealingSpell detection
+// 14. E2E QA Fix: Healing Spell Scaling (2024 vs 2014 Cure Wounds +WIS & isHealingSpell)
 const cwSpell = {
   id: 'sp-cw',
   name: 'Cure Wounds',
@@ -250,9 +251,179 @@ const cwSpell = {
   prepared: true
 };
 assert.equal(isHealingSpell(cwSpell), true);
-const cwUpcast2 = computeUpcastEffect(cwSpell, 2, 3, 3);
-assert.equal(cwUpcast2.scaledDice, '3d8+3');
-const cwBase = computeUpcastEffect(cwSpell, 1, 3, 3);
-assert.equal(cwBase.scaledDice, '2d8+3');
+assert.equal(computeUpcastEffect(cwSpell, 2, 3, 3, '2024').scaledDice, '4d8+3'); // 2024 PHB: +2d8/slot
+assert.equal(computeUpcastEffect({ ...cwSpell, damageDice: '1d8' }, 2, 3, 3, '2014').scaledDice, '2d8+3'); // 2014 PHB: +1d8/slot
+assert.equal(computeUpcastEffect(cwSpell, 1, 3, 3, '2024').scaledDice, '2d8+3');
+
+// 15. DDB Parity: Multiclass Paladin 6 / Warlock 3 (Aura, Pact Magic, Invocations, Smite)
+const padlock = createBlankCharacter('u1', 'Tester');
+padlock.inventory = [];
+padlock.baseAbilities = { str: 16, dex: 14, con: 14, int: 8, wis: 10, cha: 18 };
+padlock.backgroundAbilityBonuses = {};
+padlock.classes = [
+  {
+    id: 'c-pal',
+    classId: 'srd-2024-paladin',
+    className: 'Paladin',
+    edition: '2024',
+    level: 6,
+    hitDie: 10,
+    isStartingClass: true,
+    spellcastingAbility: 'cha',
+    casterProgression: 'half',
+    chosenSkills: [],
+    chosenExpertise: [],
+    hpPerLevel: {},
+    asiChoices: {}
+  },
+  {
+    id: 'c-war',
+    classId: 'srd-2024-warlock',
+    className: 'Warlock',
+    edition: '2024',
+    level: 3,
+    hitDie: 8,
+    isStartingClass: false,
+    spellcastingAbility: 'cha',
+    casterProgression: 'pact',
+    chosenSkills: [],
+    chosenExpertise: [],
+    featureChoices: { 'eldritch-invocations': ['Agonizing Blast', 'Armor of Shadows', "Devil's Sight"] },
+    hpPerLevel: {},
+    asiChoices: {}
+  }
+];
+const padComp = computeCharacter(padlock);
+assert.equal(padComp.ac.total, 15); // Armor of Shadows 13 + DEX (+2)
+assert.equal(padComp.saves.dex.total, 2 + 4); // DEX +2 + Aura of Protection (+4 CHA)
+assert.equal(padComp.spellcasting.pactSlots, 2);
+assert.equal(padComp.spellcasting.pactSlotLevel, 2);
+assert.equal(padComp.spellcasting.spellSlots[1], 4); // Half-caster lvl 6 -> effective caster lvl 3
+assert.equal(padComp.spellcasting.spellSlots[2], 2);
+assert.equal(padComp.defenses.senses.includes("Devil's Sight 120 ft."), true);
+const padAuto = getClassAutomationSummary(padlock, padComp);
+assert.equal(padAuto.agonizingBlastMod, 4);
+const ebSpell = {
+  id: 'sp-eb',
+  name: 'Eldritch Blast',
+  level: 0,
+  school: 'Evocation',
+  castingTime: '1 Action',
+  range: '120 ft.',
+  components: 'V, S',
+  duration: 'Instantaneous',
+  concentration: false,
+  ritual: false,
+  description: 'A beam of crackling energy.',
+  damageDice: '1d10',
+  damageType: 'Force',
+  isAttack: true,
+  prepared: true
+};
+assert.equal(computeUpcastEffect(ebSpell, 0, 9, 4, '2024', padAuto.agonizingBlastMod).scaledDice, '2d10+8'); // Lvl 9 = 2 beams, +4 CHA each
+assert.equal(getPaladinSmiteDice(2, true), '4d8'); // 2nd-lvl slot (3d8) + 1d8 vs Undead/Fiend
+
+// 16. DDB Parity: Barbarian 9 (Unarmored Defense, Fast Movement, Rage B/P/S + +3 STR Melee Damage)
+let barb = createBlankCharacter('u1', 'Tester');
+barb.baseAbilities = { str: 18, dex: 14, con: 16, int: 8, wis: 10, cha: 10 };
+barb.backgroundAbilityBonuses = {};
+barb.classes = [
+  {
+    id: 'c-barb',
+    classId: 'srd-2024-barbarian',
+    className: 'Barbarian',
+    edition: '2024',
+    level: 9,
+    hitDie: 12,
+    isStartingClass: true,
+    spellcastingAbility: null,
+    casterProgression: 'none',
+    chosenSkills: [],
+    chosenExpertise: [],
+    hpPerLevel: {},
+    asiChoices: {}
+  }
+];
+barb.inventory = [
+  {
+    id: 'w-axe',
+    name: 'Greataxe',
+    category: 'weapon',
+    damageDice: '1d12',
+    damageType: 'Slashing',
+    properties: ['Heavy', 'Two-Handed'],
+    quantity: 1,
+    weight: 7,
+    equipped: true,
+    proficient: true,
+    containerId: 'equipment'
+  }
+];
+const barbCalm = computeCharacter(barb);
+assert.equal(barbCalm.ac.total, 15); // 10 + DEX (+2) + CON (+3)
+assert.equal(barbCalm.speed.total, 40); // 30 + 10 Fast Movement
+assert.equal(barbCalm.attacks[0].damageBonus, 4); // +4 STR
+barb = toggleCombatBuff(barb, 'buff-rage');
+const barbRaging = computeCharacter(barb);
+assert.equal(barbRaging.defenses.resistances.includes('Bludgeoning'), true);
+assert.equal(barbRaging.attacks[0].damageBonus, 7); // +4 STR + 3 Rage
+
+// 17. DDB Parity: Monk 11 & Rogue 7 (Martial Arts 1d10, Unarmored Defense, Sneak Attack 4d6)
+const monkRogue = createBlankCharacter('u1', 'Tester');
+monkRogue.inventory = [];
+monkRogue.baseAbilities = { str: 10, dex: 18, con: 14, int: 10, wis: 16, cha: 8 };
+monkRogue.backgroundAbilityBonuses = {};
+monkRogue.classes = [
+  {
+    id: 'c-monk',
+    classId: 'srd-2024-monk',
+    className: 'Monk',
+    edition: '2024',
+    level: 11,
+    hitDie: 8,
+    isStartingClass: true,
+    spellcastingAbility: null,
+    casterProgression: 'none',
+    chosenSkills: [],
+    chosenExpertise: [],
+    hpPerLevel: {},
+    asiChoices: {}
+  },
+  {
+    id: 'c-rogue',
+    classId: 'srd-2024-rogue',
+    className: 'Rogue',
+    edition: '2024',
+    level: 7,
+    hitDie: 8,
+    isStartingClass: false,
+    spellcastingAbility: null,
+    casterProgression: 'none',
+    chosenSkills: [],
+    chosenExpertise: [],
+    hpPerLevel: {},
+    asiChoices: {}
+  }
+];
+const mrComp = computeCharacter(monkRogue);
+assert.equal(mrComp.ac.total, 17); // 10 + DEX (+4) + WIS (+3)
+assert.equal(mrComp.speed.total, 50); // 30 + 20 Unarmored Movement (lvl 11)
+assert.equal(mrComp.attacks.find((a) => a.id === 'builtin-unarmed')?.damageDice, '1d10');
+assert.equal(getClassAutomationSummary(monkRogue, mrComp).sneakAttackDice, '4d6');
+
+// 18. DDB Parity: Variant Encumbrance Speed Penalties
+const encChar = createBlankCharacter('u1', 'Tester');
+encChar.baseAbilities = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+encChar.backgroundAbilityBonuses = {};
+encChar.preferences.encumbranceType = 'variant';
+encChar.preferences.ignoreCoinWeight = true;
+encChar.inventory = [
+  { id: 'heavy-1', name: 'Anvil', category: 'gear', quantity: 1, weight: 60, equipped: false, containerId: 'equipment' }
+];
+assert.equal(computeCharacter(encChar).encumbrance.status, 'encumbered');
+assert.equal(computeCharacter(encChar).speed.total, 20); // 30 - 10 ft.
+encChar.inventory[0].weight = 110;
+assert.equal(computeCharacter(encChar).encumbrance.status, 'heavily-encumbered');
+assert.equal(computeCharacter(encChar).speed.total, 10); // 30 - 20 ft.
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');

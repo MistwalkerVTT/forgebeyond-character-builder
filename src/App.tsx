@@ -35,6 +35,7 @@ import { CobaltSyncModal } from './components/CobaltSyncModal';
 import { AuthModal } from './components/AuthModal';
 import { OfflineModal } from './components/OfflineModal';
 import { CompendiumBrowserModal } from './components/CompendiumBrowserModal';
+import { CampaignDashboardModal } from './components/CampaignDashboardModal';
 import { DiceTray } from './components/DiceTray';
 import { Dice3DOverlay } from './components/Dice3DOverlay';
 import {
@@ -81,6 +82,9 @@ export function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
   const [compendiumBrowserOpen, setCompendiumBrowserOpen] = useState(false);
+  const [partyDashboardOpen, setPartyDashboardOpen] = useState<boolean>(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('view') === 'party'
+  );
   const [ddbImportOpen, setDdbImportOpen] = useState(false);
   const [ddbImportUrl, setDdbImportUrl] = useState('');
   const [ddbImportBusy, setDdbImportBusy] = useState(false);
@@ -419,6 +423,14 @@ export function App() {
             >
               <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Cobalt Compendium</span>
+            </button>
+            <button
+              onClick={() => setPartyDashboardOpen(true)}
+              className="px-2.5 sm:px-3 py-1.5 rounded hover:bg-white/10 transition cursor-pointer flex items-center gap-1.5 text-emerald-300"
+              title="Open Live Campaign Party DM Screen"
+            >
+              <Users className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Party DM</span>
             </button>
             {characters.length > 1 && view !== 'roster' && activeCharacter && (
               <select
@@ -883,6 +895,24 @@ export function App() {
         open={compendiumBrowserOpen}
         catalog={catalog}
         onClose={() => setCompendiumBrowserOpen(false)}
+      />
+
+      {/* Campaign Party DM Screen (Live SSE Party Tracker + Roll Feed) */}
+      <CampaignDashboardModal
+        open={partyDashboardOpen}
+        characters={characters}
+        campaignRoom={campaignRoom}
+        onCampaignRoomChange={(room) => {
+          setCampaignRoom(room);
+          setSavedCampaignRoom(room);
+        }}
+        rollHistory={rollHistory}
+        onRemoteCharacterUpdate={(remote) => {
+          setCharacters((prev) => prev.map((c) => (c.id === remote.id ? remote : c)));
+          setActiveCharacter((prev) => (prev && prev.id === remote.id ? remote : prev));
+        }}
+        onOpenSheet={(char) => navigate('sheet', char)}
+        onClose={() => setPartyDashboardOpen(false)}
       />
 
       {/* Offline Storage & Local Backup Modal */}

@@ -24,7 +24,8 @@ import { SheetInspectorDrawer, type InspectorTarget } from './SheetInspectorDraw
 import { LevelUpModal } from './LevelUpModal';
 import { RollContextMenu, type RollContextMenuState } from '../components/RollContextMenu';
 import { applyWildShapeDamage, getConcentrationSaveDc, getConditionRollFlags } from '../engine/combatAutomation';
-import { getWeaponMasteryForName, isCombatBuffActive, STANDARD_COMBAT_BUFFS } from '../engine/combatBuffs';
+import { getWeaponMasteryForName, isCombatBuffActive, STANDARD_COMBAT_BUFFS, toggleCombatBuff } from '../engine/combatBuffs';
+import { getClassAutomationSummary, getPaladinSmiteDice } from '../engine/classAutomation';
 import { syncCharacterToMistWalker } from '../services/mistwalkerBridge';
 import { RestModal } from './RestModal';
 import { PortraitUploader } from '../components/PortraitUploader';
@@ -75,9 +76,49 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   readOnly = false,
   onChange,
   onEditBuilder,
-  onRoll
+  onRoll: onRollProp
 }) => {
   const computed = useMemo(() => computeCharacter(character), [character]);
+  const classAuto = useMemo(() => getClassAutomationSummary(character, computed), [character, computed]);
+  const [smiteSlotLevel, setSmiteSlotLevel] = useState<number>(1);
+  const [smiteVsUndead, setSmiteVsUndead] = useState<boolean>(false);
+  const [pendingConcSwap, setPendingConcSwap] = useState<{
+    spell: CharacterSheetData['spells'][number];
+    slotLevel: number;
+  } | null>(null);
+  const [activeBoosters, setActiveBoosters] = useState<string[]>([]);
+
+  const toggleBooster = (id: string) =>
+    setActiveBoosters((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  // Automatically append active situational dice boosters (Bless, Guidance, Hunter's Mark, Bardic Insp.)
+  const onRoll = (req: DiceRollRequest): number => {
+    const extras: string[] = [];
+    const labels: string[] = [];
+    const rt = req.rollType || 'custom';
+    if (activeBoosters.includes('bless') && (rt === 'attack' || rt === 'save')) {
+      extras.push('+1d4');
+      labels.push('Bless +1d4');
+    }
+    if (activeBoosters.includes('guidance') && rt === 'check') {
+      extras.push('+1d4');
+      labels.push('Guidance +1d4');
+    }
+    if (activeBoosters.includes('huntersMark') && rt === 'damage') {
+      extras.push('+1d6');
+      labels.push("Hunter's Mark +1d6");
+    }
+    if (activeBoosters.includes('bardic') && (rt === 'attack' || rt === 'check' || rt === 'save')) {
+      extras.push('+1d8');
+      labels.push('Bardic +1d8');
+    }
+    if (extras.length === 0) return onRollProp(req);
+    return onRollProp({
+      ...req,
+      formula: `${req.formula}${extras.join('')}`,
+      subtitle: [req.subtitle, ...labels].filter(Boolean).join(' • ')
+    });
+  };
   const [activeTab, setActiveTab] = useState<SheetTab>('actions');
   const [mobileSection, setMobileSection] = useState<MobileSection>('combat');
 
@@ -366,9 +407,19 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
     return list;
   }, [character, catalog]);
 
-  const castSpell = (sp: CharacterSheetData['spells'][number], slotLevel: number) => {
+  const executeCastSpell = (sp: CharacterSheetData['spells'][number], slotLevel: number) => {
     const effectiveLevel = sp.level === 0 ? 0 : Math.max(sp.level, slotLevel);
-    const upcast = computeUpcastEffect(sp, effectiveLevel, computed.totalLevel);
+    const spellMod = computed.spellcasting.primaryAbility
+      ? computed.abilities[computed.spellcasting.primaryAbility]?.modifier ?? 0
+      : 0;
+    const upcast = computeUpcastEffect(
+      sp,
+      effectiveLevel,
+      computed.totalLevel,
+      spellMod,
+      character.preferences.edition,
+      classAuto.agonizingBlastMod
+    );
     const nextSlots = { ...character.spellSlotsUsed };
     let nextPact = character.pactSlotsUsed;
     if (effectiveLevel > 0) {
@@ -387,6 +438,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
       concentratingOn: sp.concentration ? sp.name : character.concentratingOn
     });
     const levelTag = upcast.extraLevels > 0 ? ` (Upcast Lvl ${effectiveLevel})` : effectiveLevel > 0 ? ` (Lvl ${effectiveLevel})` : '';
+    const healing = isHealingSpell(sp);
     if (sp.isAttack) {
       onRoll({
         label: `${sp.name}${levelTag} — Spell Attack`,
@@ -400,11 +452,19 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
         label: `${sp.name}${levelTag}`,
         subtitle: upcast.bonusSummary,
         formula: upcast.scaledDice,
-        rollType: 'damage',
-        damageType: sp.damageType || 'Effect',
+        rollType: healing ? 'healing' : 'damage',
+        damageType: healing ? 'Healing' : sp.damageType || 'Effect',
         characterName: character.name
       });
     }
+  };
+
+  const castSpell = (sp: CharacterSheetData['spells'][number], slotLevel: number) => {
+    if (sp.concentration && character.concentratingOn && character.concentratingOn.toLowerCase() !== sp.name.toLowerCase()) {
+      setPendingConcSwap({ spell: sp, slotLevel });
+      return;
+    }
+    executeCastSpell(sp, slotLevel);
   };
 
   const filteredInventory = character.inventory.filter(
@@ -734,6 +794,53 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
         >
           Proficiencies &amp; Languages
         </button>
+
+        {computed.encumbrance.status !== 'normal' && (
+          <button
+            onClick={() => setActiveTab('inventory')}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold uppercase tracking-wider cursor-pointer ${
+              computed.encumbrance.status === 'over-capacity' || computed.encumbrance.status === 'heavily-encumbered'
+                ? 'border-red-500/70 bg-red-950/60 text-red-200'
+                : 'border-amber-500/70 bg-amber-950/60 text-amber-200'
+            }`}
+            title={`Carried ${computed.encumbrance.carriedWeight} / ${computed.encumbrance.carryingCapacity} lb`}
+          >
+            {computed.encumbrance.status === 'over-capacity'
+              ? 'Over Capacity (Speed 5 ft.)'
+              : computed.encumbrance.status === 'heavily-encumbered'
+                ? 'Heavily Encumbered (-20 ft.)'
+                : 'Encumbered (-10 ft.)'}
+          </button>
+        )}
+
+        {/* Situational Dice Boosters (Auto-append bonus dice to matching rolls) */}
+        <div className="flex items-center gap-1 bg-[#111720]/90 border border-slate-700/80 rounded-lg px-2 py-1">
+          <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 mr-0.5">Roll +</span>
+          {(
+            [
+              ['bless', '+1d4 Bless', 'Adds +1d4 to Attack Rolls & Saving Throws'],
+              ['guidance', '+1d4 Guidance', 'Adds +1d4 to Ability & Skill Checks'],
+              ['huntersMark', "+1d6 Mark/Hex", "Adds +1d6 to Damage Rolls (Hunter's Mark / Hex)"],
+              ['bardic', '+1d8 Bardic', 'Adds +1d8 to Attack Rolls, Checks & Saves']
+            ] as const
+          ).map(([id, label, tip]) => {
+            const on = activeBoosters.includes(id);
+            return (
+              <button
+                key={id}
+                onClick={() => toggleBooster(id)}
+                title={tip}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer transition ${
+                  on
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
 
         {!readOnly && (
           <select
@@ -1436,6 +1543,144 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                     <Plus className="w-3.5 h-3.5" /> Add Resource
                   </button>
                 </div>
+
+                {/* Class Combat Automation Strip (Barbarian Rage, Rogue Sneak Attack, Paladin Smite, Monk Martial Arts, Warlock Invocations) */}
+                {(classAuto.barbarianLevel > 0 ||
+                  classAuto.rogueLevel > 0 ||
+                  classAuto.paladinLevel > 0 ||
+                  classAuto.monkLevel > 0 ||
+                  classAuto.hasAgonizingBlast ||
+                  classAuto.hasArmorOfShadows ||
+                  classAuto.hasDevilsSight) && (
+                  <div className="rounded-xl border border-amber-500/35 bg-[#121923] p-3 space-y-2">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" /> Class Combat Features
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {classAuto.barbarianLevel > 0 && (() => {
+                        const raging = isCombatBuffActive(character, 'buff-rage');
+                        return (
+                          <button
+                            onClick={() => {
+                              let next = toggleCombatBuff(character, 'buff-rage');
+                              if (!raging) {
+                                next = {
+                                  ...next,
+                                  resources: next.resources.map((r) =>
+                                    r.name.toLowerCase() === 'rage' && r.used < r.max ? { ...r, used: r.used + 1 } : r
+                                  )
+                                };
+                              }
+                              onChange(next);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-extrabold uppercase tracking-wide cursor-pointer transition ${
+                              raging
+                                ? 'bg-red-600 border-red-400 text-white shadow-md'
+                                : 'bg-red-950/50 border-red-500/50 text-red-200 hover:bg-red-700 hover:text-white'
+                            }`}
+                          >
+                            {raging ? `Raging ON (+${classAuto.rageDamage} DMG • B/P/S Res)` : `Enter Rage (+${classAuto.rageDamage} STR DMG)`}
+                          </button>
+                        );
+                      })()}
+
+                      {classAuto.sneakAttackDice && (
+                        <button
+                          onClick={() =>
+                            onRoll({
+                              label: `Sneak Attack (Rogue ${classAuto.rogueLevel})`,
+                              formula: classAuto.sneakAttackDice!,
+                              rollType: 'damage',
+                              damageType: 'Weapon',
+                              characterName: character.name
+                            })
+                          }
+                          className="ddb-roll-pill px-3 py-1.5 text-xs border-purple-400/70 text-purple-200"
+                        >
+                          Sneak Attack {classAuto.sneakAttackDice}
+                        </button>
+                      )}
+
+                      {classAuto.paladinLevel > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-950/30">
+                          <span className="text-[10px] font-extrabold uppercase text-amber-300">Divine Smite</span>
+                          <select
+                            value={smiteSlotLevel}
+                            onChange={(e) => setSmiteSlotLevel(parseInt(e.target.value, 10))}
+                            className="px-1.5 py-0.5 rounded bg-[#0d1218] border border-slate-600 text-[11px] font-bold text-white"
+                          >
+                            {[1, 2, 3, 4, 5].map((lvl) => (
+                              <option key={lvl} value={lvl}>Slot {lvl}</option>
+                            ))}
+                          </select>
+                          <label className="flex items-center gap-1 text-[10px] text-amber-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={smiteVsUndead}
+                              onChange={(e) => setSmiteVsUndead(e.target.checked)}
+                              className="accent-amber-400"
+                            />
+                            Undead/Fiend
+                          </label>
+                          <button
+                            onClick={() => {
+                              const dice = getPaladinSmiteDice(smiteSlotLevel, smiteVsUndead);
+                              onRoll({
+                                label: `Divine Smite (Lvl ${smiteSlotLevel}${smiteVsUndead ? ' vs Undead/Fiend' : ''})`,
+                                formula: dice,
+                                rollType: 'damage',
+                                damageType: 'Radiant',
+                                characterName: character.name
+                              });
+                            }}
+                            className="ddb-roll-pill px-2.5 py-1 text-[11px] border-amber-400 text-amber-200"
+                          >
+                            Roll {getPaladinSmiteDice(smiteSlotLevel, smiteVsUndead)} Radiant
+                          </button>
+                        </div>
+                      )}
+
+                      {classAuto.martialArtsDie && (
+                        <button
+                          onClick={() => {
+                            const unarmed = computed.attacks.find((a) => a.id === 'builtin-unarmed');
+                            const dmgMod = unarmed ? unarmed.damageBonus : computed.abilities.dex.modifier;
+                            onRoll({
+                              label: `Martial Arts Strike (Monk ${classAuto.monkLevel})`,
+                              formula: `${classAuto.martialArtsDie}${dmgMod !== 0 ? formatSigned(dmgMod) : ''}`,
+                              rollType: 'damage',
+                              damageType: 'Bludgeoning',
+                              characterName: character.name
+                            });
+                          }}
+                          className="ddb-roll-pill px-3 py-1.5 text-xs border-sky-400/70 text-sky-200"
+                        >
+                          Martial Arts ({classAuto.martialArtsDie})
+                        </button>
+                      )}
+
+                      {(classAuto.hasAgonizingBlast || classAuto.hasArmorOfShadows || classAuto.hasDevilsSight) && (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold">
+                          {classAuto.hasAgonizingBlast && (
+                            <span className="px-2 py-1 rounded bg-purple-950/70 border border-purple-500/50 text-purple-200">
+                              Agonizing Blast (+{classAuto.agonizingBlastMod} CHA/beam)
+                            </span>
+                          )}
+                          {classAuto.hasArmorOfShadows && (
+                            <span className="px-2 py-1 rounded bg-sky-950/70 border border-sky-500/50 text-sky-200">
+                              Armor of Shadows (13+DEX)
+                            </span>
+                          )}
+                          {classAuto.hasDevilsSight && (
+                            <span className="px-2 py-1 rounded bg-indigo-950/70 border border-indigo-500/50 text-indigo-200">
+                              Devil&apos;s Sight 120 ft.
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Attacks Table */}
                 {(actionFilter === 'all' || actionFilter === 'attack') && (
@@ -3038,6 +3283,8 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             ? computed.abilities[computed.spellcasting.primaryAbility]?.modifier ?? 0
             : 0
         }
+        edition={character.preferences.edition}
+        agonizingBlastMod={classAuto.agonizingBlastMod}
         spellSlotsUsed={character.spellSlotsUsed || {}}
         pactSlotsUsed={character.pactSlotsUsed || 0}
         characterLevel={computed.totalLevel}
@@ -3062,6 +3309,49 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
         }}
         onClose={() => setActiveSpellDrawer(null)}
       />
+
+      {/* Concentration Swap Confirmation Modal */}
+      {pendingConcSwap && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPendingConcSwap(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-amber-500/60 bg-[#121820] text-slate-100 p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
+                Concentration Warning
+              </div>
+              <h3 className="font-display font-bold text-lg text-white">Switch Concentration?</h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                You are currently concentrating on <strong className="text-amber-300">{character.concentratingOn}</strong>.
+                Casting <strong className="text-sky-300">{pendingConcSwap.spell.name}</strong> will immediately end{' '}
+                <strong>{character.concentratingOn}</strong>.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => setPendingConcSwap(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-600 hover:border-slate-400 text-xs font-bold uppercase text-slate-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  const target = pendingConcSwap;
+                  setPendingConcSwap(null);
+                  executeCastSpell(target.spell, target.slotLevel);
+                }}
+                className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold uppercase cursor-pointer"
+              >
+                End {character.concentratingOn} &amp; Cast
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Right-Click Roll Context Menu (Advantage / Flat / Disadvantage / Customize) */}
       <RollContextMenu

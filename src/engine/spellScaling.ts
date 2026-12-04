@@ -268,7 +268,9 @@ export function computeUpcastEffect(
   spell: CharacterSpell,
   castLevel: number,
   characterLevel = 1,
-  spellcastingMod?: number
+  spellcastingMod?: number,
+  edition: '2024' | '2014' | 'both' = '2024',
+  agonizingBlastMod = 0
 ): UpcastResult {
   // Cantrip automatic tier scaling (Levels 5 / 11 / 17)
   if (spell.level === 0) {
@@ -276,20 +278,47 @@ export function computeUpcastEffect(
       Boolean(spell.cantripScaling) ||
       Boolean(spell.damageDice && /5th level|11th level|17th level|cantrip upgrade/i.test(spell.description || '')) ||
       Boolean(spell.damageDice && spell.isAttack);
-    const scaled = isScalable ? scaleCantripDice(spell.damageDice, characterLevel) : spell.damageDice;
+    let scaled = isScalable ? scaleCantripDice(spell.damageDice, characterLevel) : spell.damageDice;
+    const isEldritchBlast = spell.name.toLowerCase().includes('eldritch blast');
     const mult = getCantripTierMultiplier(characterLevel);
+    if (isEldritchBlast && agonizingBlastMod > 0 && scaled && !/[+-]\s*\d+\s*$/.test(scaled)) {
+      const totalMod = agonizingBlastMod * mult;
+      scaled = `${scaled}+${totalMod}`;
+    }
     return {
       castLevel: 0,
       extraLevels: 0,
-      hasScaling: isScalable && mult > 1,
+      hasScaling: (isScalable && mult > 1) || (isEldritchBlast && agonizingBlastMod > 0),
       scaledDice: scaled,
-      bonusSummary: isScalable && mult > 1 ? `Cantrip scaled for Level ${characterLevel} (${mult}× dice)` : undefined
+      bonusSummary:
+        isEldritchBlast && agonizingBlastMod > 0
+          ? `${mult} beam${mult > 1 ? 's' : ''} (Agonizing Blast +${agonizingBlastMod} CHA/beam)`
+          : isScalable && mult > 1
+            ? `Cantrip scaled for Level ${characterLevel} (${mult}× dice)`
+            : undefined
     };
   }
 
   const effectiveLevel = Math.max(spell.level, castLevel);
   const extraLevels = Math.max(0, effectiveLevel - spell.level);
-  const rule = getSpellUpcastRule(spell);
+  let rule = getSpellUpcastRule(spell);
+
+  // 2024 PHB Cure Wounds (2d8 base, +2d8/slot) & Healing Word (2d4 base, +2d4/slot) precision;
+  // 2014 legacy spells (1d8 / 1d4 base) keep +1d8 / +1d4 per slot even in 'both' edition mode.
+  const lowerName = spell.name.toLowerCase().trim();
+  const is2024 = edition !== '2014';
+  const baseTrim = (spell.damageDice || '').trim();
+  if (is2024 && lowerName === 'cure wounds' && !/^1d8\b/i.test(baseTrim)) {
+    rule = {
+      dicePerLevel: { count: 2, sides: 8 },
+      summary: '+2d8 Healing per slot level above 1st (2024 PHB).'
+    };
+  } else if (is2024 && lowerName === 'healing word' && !/^1d4\b/i.test(baseTrim)) {
+    rule = {
+      dicePerLevel: { count: 2, sides: 4 },
+      summary: '+2d4 Healing per slot level above 1st (2024 PHB).'
+    };
+  }
 
   const appendSpellModIfNeeded = (dice: string | undefined): string | undefined => {
     if (!dice || spellcastingMod === undefined || spellcastingMod === 0) return dice;

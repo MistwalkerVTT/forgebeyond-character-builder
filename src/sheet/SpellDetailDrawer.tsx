@@ -9,6 +9,8 @@ interface SpellDetailDrawerProps {
   spell: CharacterSpell | null;
   spellcasting: ComputedSpellcasting;
   spellcastingMod?: number;
+  edition?: '2024' | '2014' | 'both';
+  agonizingBlastMod?: number;
   spellSlotsUsed: Record<number, number>;
   pactSlotsUsed: number;
   characterLevel?: number;
@@ -30,6 +32,8 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
   spell,
   spellcasting,
   spellcastingMod,
+  edition = '2024',
+  agonizingBlastMod = 0,
   spellSlotsUsed,
   pactSlotsUsed,
   characterLevel = 1,
@@ -64,7 +68,14 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
   const minLvl = spell.level;
   const maxLvl = slotOptions.length > 0 ? slotOptions[slotOptions.length - 1].level : spell.level;
   const currentSlot = slotOptions.find((o) => o.level === castLevel);
-  const upcast = computeUpcastEffect(spell, castLevel, characterLevel, spellcastingMod);
+  const upcast = computeUpcastEffect(
+    spell,
+    castLevel,
+    characterLevel,
+    spellcastingMod,
+    edition,
+    agonizingBlastMod
+  );
   const healing = isHealingSpell(spell);
 
   return (

@@ -8,6 +8,7 @@ import {
   type SkillKey,
   type StatModifier
 } from '../types/character';
+import { getBarbarianRageDamage, hasWarlockInvocation } from './classAutomation';
 
 export interface BreakdownItem {
   label: string;
@@ -448,6 +449,16 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
         total: 13 + abilities.dex.modifier
       });
     }
+    if (getClassLevel('warlock') > 0 && hasWarlockInvocation(char, 'armor of shadows')) {
+      candidates.push({
+        label: 'Armor of Shadows (Mage Armor)',
+        items: [
+          { label: 'Armor of Shadows', value: 13 },
+          { label: 'DEX Modifier', value: abilities.dex.modifier }
+        ],
+        total: 13 + abilities.dex.modifier
+      });
+    }
     candidates.sort((a, b) => b.total - a.total);
     acFormulaLabel = candidates[0].label;
     acBreakdown.push(...candidates[0].items);
@@ -531,7 +542,32 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
       ? char.initiativeOverride
       : initBreakdown.reduce((s, b) => s + b.value, 0);
 
-  // 7. Speed
+  // 7. Speed (includes Variant Encumbrance penalty when enabled)
+  const ignoredContainerIds = new Set(
+    (char.containers || []).filter((c) => c.ignoresWeight).map((c) => c.id)
+  );
+  const itemWeight = (char.inventory || []).reduce((sum, item) => {
+    if (ignoredContainerIds.has(item.containerId)) return sum;
+    return sum + (item.weight || 0) * Math.max(0, item.quantity || 0);
+  }, 0);
+  const totalCoins =
+    (char.currency?.cp || 0) +
+    (char.currency?.sp || 0) +
+    (char.currency?.ep || 0) +
+    (char.currency?.gp || 0) +
+    (char.currency?.pp || 0);
+  const coinWeight = char.preferences.ignoreCoinWeight ? 0 : +(totalCoins / 50).toFixed(2);
+  const carriedWeight = +(itemWeight + coinWeight).toFixed(2);
+  const carryingCapacity = abilities.str.total * 15;
+  const pushDragLift = abilities.str.total * 30;
+
+  let encStatus: ComputedCharacter['encumbrance']['status'] = 'normal';
+  if (char.preferences.encumbranceType !== 'none') {
+    if (carriedWeight > carryingCapacity) encStatus = 'over-capacity';
+    else if (char.preferences.encumbranceType === 'variant' && carriedWeight > abilities.str.total * 10) encStatus = 'heavily-encumbered';
+    else if (char.preferences.encumbranceType === 'variant' && carriedWeight > abilities.str.total * 5) encStatus = 'encumbered';
+  }
+
   const speedBreakdown: BreakdownItem[] = [{ label: char.speciesName || 'Species Base', value: char.speciesSpeed || 30 }];
   const monkLevel = getClassLevel('monk');
   if (monkLevel >= 2 && !equippedArmor && !equippedShield) {
@@ -545,10 +581,18 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
   for (const m of activeMods) {
     if (m.target === 'speed') speedBreakdown.push({ label: m.source, value: m.value });
   }
+  if (encStatus === 'encumbered') {
+    speedBreakdown.push({ label: 'Encumbered (Variant)', value: -10 });
+  } else if (encStatus === 'heavily-encumbered') {
+    speedBreakdown.push({ label: 'Heavily Encumbered (Variant)', value: -20 });
+  }
+  const rawSpeed = Math.max(0, speedBreakdown.reduce((s, b) => s + b.value, 0));
   const finalSpeed =
     typeof char.speedOverride === 'number'
       ? char.speedOverride
-      : Math.max(0, speedBreakdown.reduce((s, b) => s + b.value, 0));
+      : encStatus === 'over-capacity'
+        ? Math.min(5, rawSpeed)
+        : rawSpeed;
 
   // 8. Hit Dice
   const hdMap = new Map<number, number>();
@@ -567,6 +611,11 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
   const equippedWeapons = char.inventory.filter((i) => i.equipped && i.category === 'weapon');
   const hasArchery = hasFightingStyle('archery');
   const hasDueling = hasFightingStyle('dueling') && equippedWeapons.length === 1;
+
+  const isRaging = (char.customModifiers || []).some(
+    (m) => (m.id === 'rage-b' || m.id.startsWith('buff-rage') || m.source.toLowerCase() === 'rage') && m.active !== false
+  );
+  const rageDamageBonus = isRaging && barbLevel > 0 ? getBarbarianRageDamage(barbLevel) : 0;
 
   for (const w of equippedWeapons) {
     const props = w.properties || [];
@@ -591,10 +640,12 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
       (w.attackBonus || 0) +
       (isRanged && hasArchery ? 2 : 0);
 
+    const applyRage = !isRanged && abilityUsed === 'str' && rageDamageBonus > 0;
     const damageBonus =
       abilities[abilityUsed].modifier +
       (w.damageBonus || 0) +
-      (!isRanged && hasDueling && !lowerProps.some((p) => p.includes('two-handed')) ? 2 : 0);
+      (!isRanged && hasDueling && !lowerProps.some((p) => p.includes('two-handed')) ? 2 : 0) +
+      (applyRage ? rageDamageBonus : 0);
 
     attacks.push({
       id: w.id,
@@ -608,25 +659,28 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
       properties: props,
       abilityUsed,
       proficient,
-      isMagical: Boolean(w.isMagical)
+      isMagical: Boolean(w.isMagical),
+      notes: applyRage ? `Rage +${rageDamageBonus}` : undefined
     });
   }
 
-  // Always include Unarmed Strike (scales with Monk Martial Arts!)
+  // Always include Unarmed Strike (scales with Monk Martial Arts & Barbarian Rage!)
   const unarmedAbility: AbilityKey = monkLevel > 0 && abilities.dex.modifier > abilities.str.modifier ? 'dex' : 'str';
   const monkDie = monkLevel >= 17 ? '1d12' : monkLevel >= 11 ? '1d10' : monkLevel >= 5 ? '1d8' : monkLevel >= 1 ? '1d6' : '1';
+  const unarmedRage = unarmedAbility === 'str' && rageDamageBonus > 0 ? rageDamageBonus : 0;
   attacks.push({
     id: 'builtin-unarmed',
     name: 'Unarmed Strike',
     range: '5 ft.',
     toHit: abilities[unarmedAbility].modifier + proficiencyBonus,
     damageDice: monkDie,
-    damageBonus: abilities[unarmedAbility].modifier,
+    damageBonus: abilities[unarmedAbility].modifier + unarmedRage,
     damageType: 'Bludgeoning',
     properties: monkLevel > 0 ? ['Martial Arts'] : ['Melee'],
     abilityUsed: unarmedAbility,
     proficient: true,
-    isMagical: monkLevel >= 6
+    isMagical: monkLevel >= 6,
+    notes: unarmedRage > 0 ? `Rage +${unarmedRage}` : undefined
   });
 
   // 10. Spellcasting & Multiclass Slot Table
@@ -675,32 +729,7 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
     perClass: perClassCasting
   };
 
-  // 11. Encumbrance & Attunement
-  const ignoredContainerIds = new Set(
-    (char.containers || []).filter((c) => c.ignoresWeight).map((c) => c.id)
-  );
-  const itemWeight = (char.inventory || []).reduce((sum, item) => {
-    if (ignoredContainerIds.has(item.containerId)) return sum;
-    return sum + (item.weight || 0) * Math.max(0, item.quantity || 0);
-  }, 0);
-  const totalCoins =
-    (char.currency?.cp || 0) +
-    (char.currency?.sp || 0) +
-    (char.currency?.ep || 0) +
-    (char.currency?.gp || 0) +
-    (char.currency?.pp || 0);
-  const coinWeight = char.preferences.ignoreCoinWeight ? 0 : +(totalCoins / 50).toFixed(2);
-  const carriedWeight = +(itemWeight + coinWeight).toFixed(2);
-  const carryingCapacity = abilities.str.total * 15;
-  const pushDragLift = abilities.str.total * 30;
-
-  let encStatus: ComputedCharacter['encumbrance']['status'] = 'normal';
-  if (char.preferences.encumbranceType !== 'none') {
-    if (carriedWeight > carryingCapacity) encStatus = 'over-capacity';
-    else if (char.preferences.encumbranceType === 'variant' && carriedWeight > abilities.str.total * 10) encStatus = 'heavily-encumbered';
-    else if (char.preferences.encumbranceType === 'variant' && carriedWeight > abilities.str.total * 5) encStatus = 'encumbered';
-  }
-
+  // 11. Attunement (Encumbrance computed above for Variant Encumbrance speed penalties)
   const attunementUsed = (char.inventory || []).filter((i) => i.requiresAttunement && i.attuned).length;
 
   // 12. Derived Defenses, Advantages & Senses from Unified Modifier Engine
@@ -710,6 +739,9 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
   const advSet = new Set<string>();
   const senseSet = new Set<string>();
   if (char.speciesDarkvision > 0) senseSet.add(`Darkvision ${char.speciesDarkvision} ft.`);
+  if (warlockLevel > 0 && hasWarlockInvocation(char, 'devil')) {
+    senseSet.add("Devil's Sight 120 ft.");
+  }
   for (const m of activeMods) {
     if (m.target === 'resistance' && m.label) resSet.add(m.label);
     else if (m.target === 'immunity' && m.label) immSet.add(m.label);
