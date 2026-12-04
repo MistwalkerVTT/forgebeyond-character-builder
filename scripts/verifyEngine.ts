@@ -11,6 +11,7 @@ import {
   getMaxAttunementSlots,
   getMaxLevelForClass
 } from '../src/engine/rulesValidator';
+import { computeUpcastEffect } from '../src/engine/spellScaling';
 
 // 1. Default Fighter Lvl 1 check
 const f = createBlankCharacter('u1', 'Tester');
@@ -105,5 +106,25 @@ assert.equal(checkCanAddClass(lowWiz, 'Fighter').allowed, false); // duplicate
 assert.equal(checkCanAddClass(lowWiz, 'Rogue').allowed, true); // STR 17 >= 13 (Fighter) & DEX 13 >= 13 (Rogue)
 assert.equal(getMaxLevelForClass(mc, 'c1'), 14); // 20 - (4+2)
 assert.equal(getMaxAttunementSlots(lowWiz), 3);
+
+// 6. Spell Upcasting Engine
+const cure = computeUpcastEffect(
+  { id: 'cw', name: 'Cure Wounds', level: 1, school: 'Evocation', castingTime: '1 Action', range: 'Touch', components: 'V, S', duration: 'Instantaneous', concentration: false, ritual: false, description: '', damageDice: '1d8+5', damageType: 'Healing', prepared: true },
+  4
+);
+assert.equal(cure.hasScaling, true);
+assert.equal(cure.scaledDice, '4d8+5');
+
+const hw = computeUpcastEffect(
+  { id: 'hw', name: 'Healing Word', level: 1, school: 'Evocation', castingTime: '1 Bonus Action', range: '60 ft.', components: 'V', duration: 'Instantaneous', concentration: false, ritual: false, description: '', damageDice: '1d4+5', damageType: 'Healing', prepared: true },
+  3
+);
+assert.equal(hw.scaledDice, '3d4+5');
+
+const hp = computeUpcastEffect(
+  { id: 'hp', name: 'Hold Person', level: 2, school: 'Enchantment', castingTime: '1 Action', range: '60 ft.', components: 'V, S, M', duration: '1 min', concentration: true, ritual: false, description: '', prepared: true },
+  4
+);
+assert.equal(hp.bonusSummary, 'Targets 3 humanoids');
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');

@@ -1,0 +1,285 @@
+import type { CharacterSpell } from '../types/character';
+import type { ComputedSpellcasting } from './characterCalculator';
+
+export interface SpellUpcastRule {
+  dicePerLevel?: { count: number; sides: number; flat?: number };
+  everyTwoLevels?: boolean;
+  notePerLevel?: (extraLevels: number, castLevel: number) => string;
+  summary: string;
+}
+
+const KNOWN_UPCAST_RULES: Record<string, SpellUpcastRule> = {
+  'cure wounds': {
+    dicePerLevel: { count: 1, sides: 8 },
+    summary: '+1d8 Healing per slot level above 1st.'
+  },
+  'healing word': {
+    dicePerLevel: { count: 1, sides: 4 },
+    summary: '+1d4 Healing per slot level above 1st.'
+  },
+  'absorb elements': {
+    dicePerLevel: { count: 1, sides: 6 },
+    summary: '+1d6 extra elemental melee damage per slot level above 1st.'
+  },
+  'create or destroy water': {
+    notePerLevel: (extra) => `Create/destroy ${10 + extra * 10} gallons (or +${extra * 5} ft. cube)`,
+    summary: '+10 gallons of water (or +5 ft. cube) per slot level above 1st.'
+  },
+  'hold person': {
+    notePerLevel: (extra) => `Targets ${1 + extra} humanoid${extra > 0 ? 's' : ''}`,
+    summary: 'Target +1 additional humanoid per slot level above 2nd.'
+  },
+  'dispel magic': {
+    notePerLevel: (_extra, castLevel) => `Automatically ends spells of level ${castLevel} or lower`,
+    summary: 'Automatically ends spells of the cast slot level or lower.'
+  },
+  'magic missile': {
+    dicePerLevel: { count: 1, sides: 4, flat: 1 },
+    notePerLevel: (extra) => `${3 + extra} darts total`,
+    summary: '+1 dart (1d4+1 Force) per slot level above 1st.'
+  },
+  'guiding bolt': {
+    dicePerLevel: { count: 1, sides: 6 },
+    summary: '+1d6 Radiant damage per slot level above 1st.'
+  },
+  'inflict wounds': {
+    dicePerLevel: { count: 1, sides: 10 },
+    summary: '+1d10 Necrotic damage per slot level above 1st.'
+  },
+  'bless': {
+    notePerLevel: (extra) => `Blesses ${3 + extra} creatures`,
+    summary: '+1 additional creature per slot level above 1st.'
+  },
+  'burning hands': {
+    dicePerLevel: { count: 1, sides: 6 },
+    summary: '+1d6 Fire damage per slot level above 1st.'
+  },
+  'thunderwave': {
+    dicePerLevel: { count: 1, sides: 8 },
+    summary: '+1d8 Thunder damage per slot level above 1st.'
+  },
+  'chromatic orb': {
+    dicePerLevel: { count: 1, sides: 8 },
+    summary: '+1d8 damage per slot level above 1st.'
+  },
+  'divine smite': {
+    dicePerLevel: { count: 1, sides: 8 },
+    summary: '+1d8 Radiant damage per slot level above 1st.'
+  },
+  'armor of agathys': {
+    notePerLevel: (extra) => `${5 + extra * 5} Temp HP & ${5 + extra * 5} Cold damage`,
+    summary: '+5 Temp HP and +5 Cold damage per slot level above 1st.'
+  },
+  'shatter': {
+    dicePerLevel: { count: 1, sides: 8 },
+    summary: '+1d8 Thunder damage per slot level above 2nd.'
+  },
+  'aid': {
+    notePerLevel: (extra) => `+${5 + extra * 5} Max & Current HP to 3 creatures`,
+    summary: '+5 additional HP per slot level above 2nd.'
+  },
+  'moonbeam': {
+    dicePerLevel: { count: 1, sides: 10 },
+    summary: '+1d10 Radiant damage per slot level above 2nd.'
+  },
+  'scorching ray': {
+    dicePerLevel: { count: 2, sides: 6 },
+    notePerLevel: (extra) => `${3 + extra} rays (2d6 each)`,
+    summary: '+1 additional ray (2d6 Fire) per slot level above 2nd.'
+  },
+  'spiritual weapon': {
+    dicePerLevel: { count: 1, sides: 8 },
+    everyTwoLevels: true,
+    summary: '+1d8 Force damage for every 2 slot levels above 2nd.'
+  },
+  'invisibility': {
+    notePerLevel: (extra) => `Targets ${1 + extra} creature${extra > 0 ? 's' : ''}`,
+    summary: '+1 additional target per slot level above 2nd.'
+  },
+  'fireball': {
+    dicePerLevel: { count: 1, sides: 6 },
+    summary: '+1d6 Fire damage per slot level above 3rd.'
+  },
+  'lightning bolt': {
+    dicePerLevel: { count: 1, sides: 6 },
+    summary: '+1d6 Lightning damage per slot level above 3rd.'
+  },
+  'spirit guardians': {
+    dicePerLevel: { count: 1, sides: 8 },
+    summary: '+1d8 Radiant/Necrotic damage per slot level above 3rd.'
+  },
+  'call lightning': {
+    dicePerLevel: { count: 1, sides: 10 },
+    summary: '+1d10 Lightning damage per slot level above 3rd.'
+  },
+  'mass healing word': {
+    dicePerLevel: { count: 1, sides: 4 },
+    summary: '+1d4 Healing per slot level above 3rd.'
+  },
+  'fly': {
+    notePerLevel: (extra) => `Targets ${1 + extra} creature${extra > 0 ? 's' : ''}`,
+    summary: '+1 additional target per slot level above 3rd.'
+  },
+  'banishment': {
+    notePerLevel: (extra) => `Targets ${1 + extra} creature${extra > 0 ? 's' : ''}`,
+    summary: '+1 additional target per slot level above 4th.'
+  },
+  'cone of cold': {
+    dicePerLevel: { count: 1, sides: 8 },
+    summary: '+1d8 Cold damage per slot level above 5th.'
+  }
+};
+
+function parseGenericHigherLevelRule(text?: string): SpellUpcastRule | null {
+  if (!text) return null;
+  const m = text.match(/increases?\s+by\s+(\d+)d(\d+)/i);
+  if (m) {
+    const count = parseInt(m[1], 10);
+    const sides = parseInt(m[2], 10);
+    const everyTwo = /every\s+(?:two|2)\s+slot\s+levels/i.test(text);
+    return {
+      dicePerLevel: { count, sides },
+      everyTwoLevels: everyTwo,
+      summary: `+${count}d${sides} per ${everyTwo ? '2 slot levels' : 'slot level'} above base.`
+    };
+  }
+  return null;
+}
+
+export function getSpellUpcastRule(spell: CharacterSpell): SpellUpcastRule | null {
+  if (spell.level <= 0) return null;
+  const key = spell.name.toLowerCase().trim();
+  if (KNOWN_UPCAST_RULES[key]) return KNOWN_UPCAST_RULES[key];
+  return parseGenericHigherLevelRule(spell.higherLevels || spell.description);
+}
+
+/**
+ * Adds extra dice to a base dice formula like "1d8+5" or "8d6".
+ * If die sides match, merges the die count cleanly ("1d8+5" + 2×1d8 -> "3d8+5").
+ */
+function addDiceToFormula(
+  baseFormula: string | undefined,
+  addCount: number,
+  addSides: number,
+  addFlat = 0
+): string {
+  if (!baseFormula) {
+    return `${addCount}d${addSides}${addFlat > 0 ? `+${addFlat}` : ''}`;
+  }
+  const clean = baseFormula.replace(/\s+/g, '');
+  const sameDieRegex = new RegExp(`^(\\d+)d${addSides}(.*)$`, 'i');
+  const m = clean.match(sameDieRegex);
+  if (m) {
+    const newCount = parseInt(m[1], 10) + addCount;
+    const rest = m[2] || '';
+    if (addFlat !== 0) {
+      const flatMatch = rest.match(/^([+-])(\d+)$/);
+      if (flatMatch) {
+        const prev = (flatMatch[1] === '-' ? -1 : 1) * parseInt(flatMatch[2], 10);
+        const next = prev + addFlat;
+        return `${newCount}d${addSides}${next >= 0 ? `+${next}` : next}`;
+      }
+      return `${newCount}d${addSides}${rest}${addFlat > 0 ? `+${addFlat}` : addFlat}`;
+    }
+    return `${newCount}d${addSides}${rest}`;
+  }
+  return `${clean}+${addCount}d${addSides}${addFlat > 0 ? `+${addFlat}` : ''}`;
+}
+
+export interface UpcastResult {
+  castLevel: number;
+  extraLevels: number;
+  hasScaling: boolean;
+  scaledDice?: string;
+  bonusSummary?: string;
+  ruleSummary?: string;
+}
+
+export function computeUpcastEffect(spell: CharacterSpell, castLevel: number): UpcastResult {
+  const effectiveLevel = Math.max(spell.level, castLevel);
+  const extraLevels = Math.max(0, effectiveLevel - spell.level);
+  const rule = getSpellUpcastRule(spell);
+
+  if (!rule) {
+    return {
+      castLevel: effectiveLevel,
+      extraLevels,
+      hasScaling: false,
+      scaledDice: spell.damageDice,
+      bonusSummary: extraLevels > 0 ? `Cast using Level ${effectiveLevel} slot` : undefined
+    };
+  }
+
+  let scaledDice = spell.damageDice;
+  const steps = rule.everyTwoLevels ? Math.floor(extraLevels / 2) : extraLevels;
+
+  if (steps > 0 && rule.dicePerLevel) {
+    scaledDice = addDiceToFormula(
+      spell.damageDice,
+      rule.dicePerLevel.count * steps,
+      rule.dicePerLevel.sides,
+      (rule.dicePerLevel.flat || 0) * steps
+    );
+  }
+
+  let bonusSummary: string | undefined;
+  if (extraLevels > 0) {
+    if (rule.notePerLevel) {
+      bonusSummary = rule.notePerLevel(extraLevels, effectiveLevel);
+    } else if (steps > 0 && rule.dicePerLevel) {
+      bonusSummary = `Upcast Lvl ${effectiveLevel}: +${rule.dicePerLevel.count * steps}d${rule.dicePerLevel.sides}`;
+    } else {
+      bonusSummary = `Cast using Level ${effectiveLevel} slot`;
+    }
+  }
+
+  return {
+    castLevel: effectiveLevel,
+    extraLevels,
+    hasScaling: true,
+    scaledDice,
+    bonusSummary,
+    ruleSummary: rule.summary
+  };
+}
+
+export interface CastSlotOption {
+  level: number;
+  remaining: number;
+  max: number;
+  isPact?: boolean;
+}
+
+export function getAvailableCastSlotOptions(
+  spellLevel: number,
+  spellcasting: ComputedSpellcasting,
+  spellSlotsUsed: Record<number, number>,
+  pactSlotsUsed: number
+): CastSlotOption[] {
+  if (spellLevel <= 0) return [];
+  const options: CastSlotOption[] = [];
+  const levels = new Set<number>();
+
+  for (const [lvlStr, max] of Object.entries(spellcasting.spellSlots)) {
+    const lvl = parseInt(lvlStr, 10);
+    if (lvl >= spellLevel && max > 0) levels.add(lvl);
+  }
+  if (spellcasting.pactSlots > 0 && spellcasting.pactSlotLevel >= spellLevel) {
+    levels.add(spellcasting.pactSlotLevel);
+  }
+
+  for (const lvl of Array.from(levels).sort((a, b) => a - b)) {
+    const stdMax = spellcasting.spellSlots[lvl] || 0;
+    const stdRem = Math.max(0, stdMax - (spellSlotsUsed?.[lvl] || 0));
+    const pactHere = spellcasting.pactSlotLevel === lvl ? spellcasting.pactSlots : 0;
+    const pactRem = pactHere > 0 ? Math.max(0, pactHere - pactSlotsUsed) : 0;
+    options.push({
+      level: lvl,
+      remaining: stdRem + pactRem,
+      max: stdMax + pactHere,
+      isPact: stdMax === 0 && pactHere > 0
+    });
+  }
+
+  return options;
+}

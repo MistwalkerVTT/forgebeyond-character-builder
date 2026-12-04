@@ -13,6 +13,8 @@ export interface DrawerPayload {
   overrideValue?: number | null;
   onOverrideChange?: (val: number | null) => void;
   tags?: string[];
+  higherLevelsNote?: string;
+  actions?: { label: string; sublabel?: string; disabled?: boolean; onClick: () => void }[];
 }
 
 interface DetailDrawerProps {
@@ -130,6 +132,39 @@ export const DetailDrawer: React.FC<DetailDrawerProps> = ({ drawer, onClose }) =
           {drawer.description && (
             <div className="whitespace-pre-line leading-relaxed text-xs sm:text-sm text-[var(--ddb-text)]">
               {drawer.description}
+            </div>
+          )}
+
+          {drawer.higherLevelsNote && (
+            <div
+              className="rounded-xl border p-3.5 space-y-1"
+              style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-500">
+                At Higher Levels
+              </div>
+              <div className="text-xs text-[var(--ddb-text)]">{drawer.higherLevelsNote}</div>
+            </div>
+          )}
+
+          {drawer.actions && drawer.actions.length > 0 && (
+            <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ddb-text-muted)]">
+                Cast Spell
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {drawer.actions.map((act, i) => (
+                  <button
+                    key={i}
+                    disabled={act.disabled}
+                    onClick={act.onClick}
+                    className="px-3 py-2 rounded-lg bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-xs font-bold uppercase disabled:opacity-40 cursor-pointer flex flex-col items-center"
+                  >
+                    <span>{act.label}</span>
+                    {act.sublabel && <span className="text-[10px] font-normal opacity-90">{act.sublabel}</span>}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>

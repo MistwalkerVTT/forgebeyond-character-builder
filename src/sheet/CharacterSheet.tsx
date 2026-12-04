@@ -13,6 +13,7 @@ import type { CompendiumCatalog } from '../types/compendium';
 import type { DiceRollRequest } from '../types/dice';
 import { computeCharacter, formatSigned } from '../engine/characterCalculator';
 import { getMaxAttunementSlots } from '../engine/rulesValidator';
+import { computeUpcastEffect, getAvailableCastSlotOptions } from '../engine/spellScaling';
 import { exportToMistWalkerJson } from '../engine/characterFactory';
 import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
@@ -91,6 +92,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   const [itemSearch, setItemSearch] = useState('');
   const [showAddSpell, setShowAddSpell] = useState(false);
   const [spellSearch, setSpellSearch] = useState('');
+  const [selectedCastLevels, setSelectedCastLevels] = useState<Record<string, number>>({});
   const [showAddResource, setShowAddResource] = useState(false);
   const [newResName, setNewResName] = useState('');
   const [newResMax, setNewResMax] = useState(1);
@@ -257,14 +259,16 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   }, [character, catalog]);
 
   const castSpell = (sp: CharacterSheetData['spells'][number], slotLevel: number) => {
+    const effectiveLevel = sp.level === 0 ? 0 : Math.max(sp.level, slotLevel);
+    const upcast = computeUpcastEffect(sp, effectiveLevel);
     const nextSlots = { ...character.spellSlotsUsed };
     let nextPact = character.pactSlotsUsed;
-    if (slotLevel > 0) {
-      const maxStd = computed.spellcasting.spellSlots[slotLevel] || 0;
-      const usedStd = nextSlots[slotLevel] || 0;
+    if (effectiveLevel > 0) {
+      const maxStd = computed.spellcasting.spellSlots[effectiveLevel] || 0;
+      const usedStd = nextSlots[effectiveLevel] || 0;
       if (usedStd < maxStd) {
-        nextSlots[slotLevel] = usedStd + 1;
-      } else if (computed.spellcasting.pactSlots > nextPact && computed.spellcasting.pactSlotLevel >= slotLevel) {
+        nextSlots[effectiveLevel] = usedStd + 1;
+      } else if (computed.spellcasting.pactSlots > nextPact && computed.spellcasting.pactSlotLevel >= effectiveLevel) {
         nextPact += 1;
       }
     }
@@ -274,19 +278,22 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
       pactSlotsUsed: nextPact,
       concentratingOn: sp.concentration ? sp.name : character.concentratingOn
     });
+    const levelTag = upcast.extraLevels > 0 ? ` (Upcast Lvl ${effectiveLevel})` : effectiveLevel > 0 ? ` (Lvl ${effectiveLevel})` : '';
     if (sp.isAttack) {
       onRoll({
-        label: `${sp.name} (Spell Attack)`,
+        label: `${sp.name}${levelTag} — Spell Attack`,
+        subtitle: upcast.bonusSummary,
         formula: `1d20${formatSigned(computed.spellcasting.spellAttackBonus)}`,
         rollType: 'attack',
         characterName: character.name
       });
-    } else if (sp.damageDice) {
+    } else if (upcast.scaledDice) {
       onRoll({
-        label: `${sp.name} (${sp.damageType || 'Effect'})`,
-        formula: sp.damageDice,
+        label: `${sp.name}${levelTag}`,
+        subtitle: upcast.bonusSummary,
+        formula: upcast.scaledDice,
         rollType: 'damage',
-        damageType: sp.damageType,
+        damageType: sp.damageType || 'Effect',
         characterName: character.name
       });
     }
@@ -1507,58 +1514,116 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                   <div className="space-y-1.5">
                     {[...character.spells]
                       .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-                      .map((sp) => (
-                        <div
-                          key={sp.id}
-                          className="p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs"
-                          style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                        >
-                          <div className="min-w-0">
-                            <button
-                              onClick={() =>
-                                setDrawer({
-                                  title: sp.name,
-                                  subtitle: `${sp.level === 0 ? 'Cantrip' : `Level ${sp.level}`} ${sp.school} • ${sp.castingTime} • ${sp.range}`,
-                                  tags: [
-                                    sp.components,
-                                    sp.duration,
-                                    ...(sp.concentration ? ['Concentration'] : []),
-                                    ...(sp.ritual ? ['Ritual'] : [])
-                                  ],
-                                  description: sp.description
-                                })
-                              }
-                              className="font-bold hover:text-[var(--ddb-red)] cursor-pointer text-left"
-                            >
-                              {sp.name}
-                            </button>
-                            <div className="text-[10px] text-[var(--ddb-text-muted)]">
-                              {sp.level === 0 ? 'Cantrip' : `Lvl ${sp.level}`} • {sp.castingTime} • {sp.range}
-                              {sp.concentration && ' • Conc.'}
-                              {sp.ritual && ' • Ritual'}
+                      .map((sp) => {
+                        const slotOptions = getAvailableCastSlotOptions(
+                          sp.level,
+                          computed.spellcasting,
+                          character.spellSlotsUsed || {},
+                          character.pactSlotsUsed || 0
+                        );
+                        const chosenLevel = selectedCastLevels[sp.id] ?? sp.level;
+                        const upcast = computeUpcastEffect(sp, chosenLevel);
+                        const canChooseSlot = sp.level > 0 && slotOptions.length > 1;
+                        return (
+                          <div
+                            key={sp.id}
+                            className="p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs"
+                            style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  onClick={() =>
+                                    setDrawer({
+                                      title: sp.name,
+                                      subtitle: `${sp.level === 0 ? 'Cantrip' : `Level ${sp.level}`} ${sp.school} • ${sp.castingTime} • ${sp.range}`,
+                                      tags: [
+                                        sp.components,
+                                        sp.duration,
+                                        ...(sp.concentration ? ['Concentration'] : []),
+                                        ...(sp.ritual ? ['Ritual'] : []),
+                                        ...(upcast.hasScaling ? ['Upcasts'] : [])
+                                      ],
+                                      description: sp.description,
+                                      higherLevelsNote: upcast.ruleSummary || sp.higherLevels,
+                                      actions:
+                                        sp.level === 0
+                                          ? [{ label: 'Cast Cantrip', onClick: () => { castSpell(sp, 0); setDrawer(null); } }]
+                                          : slotOptions.map((opt) => {
+                                              const eff = computeUpcastEffect(sp, opt.level);
+                                              return {
+                                                label: `Cast Lvl ${opt.level}${opt.isPact ? ' (Pact)' : ''}`,
+                                                sublabel: eff.scaledDice
+                                                  ? `${eff.scaledDice} • ${opt.remaining} left`
+                                                  : `${opt.remaining} left`,
+                                                disabled: opt.remaining <= 0,
+                                                onClick: () => { castSpell(sp, opt.level); setDrawer(null); }
+                                              };
+                                            })
+                                    })
+                                  }
+                                  className="font-bold hover:text-sky-400 cursor-pointer text-left"
+                                >
+                                  {sp.name}
+                                </button>
+                                {upcast.hasScaling && (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                                    Upcasts
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-[var(--ddb-text-muted)]">
+                                {sp.level === 0 ? 'Cantrip' : `Lvl ${sp.level}`} • {sp.castingTime} • {sp.range}
+                                {sp.concentration && ' • Conc.'}
+                                {sp.ritual && ' • Ritual'}
+                                {upcast.bonusSummary && (
+                                  <span className="text-sky-300 font-semibold"> • {upcast.bonusSummary}</span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {canChooseSlot && (
+                                <select
+                                  value={chosenLevel}
+                                  onChange={(e) =>
+                                    setSelectedCastLevels((prev) => ({
+                                      ...prev,
+                                      [sp.id]: parseInt(e.target.value, 10)
+                                    }))
+                                  }
+                                  title="Choose spell slot level to cast at"
+                                  className="px-1.5 py-1 rounded border text-[11px] font-bold bg-[#0e1319] text-slate-100 border-slate-600 cursor-pointer"
+                                >
+                                  {slotOptions.map((opt) => (
+                                    <option key={opt.level} value={opt.level} disabled={opt.remaining <= 0}>
+                                      Lvl {opt.level}{opt.isPact ? 'P' : ''} ({opt.remaining})
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <button
+                                onClick={() => castSpell(sp, chosenLevel)}
+                                className="px-2.5 py-1 rounded bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-[10px] font-bold uppercase cursor-pointer whitespace-nowrap"
+                              >
+                                {upcast.scaledDice && upcast.extraLevels > 0
+                                  ? `Cast (${upcast.scaledDice})`
+                                  : 'Cast'}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  onChange({
+                                    ...character,
+                                    spells: character.spells.filter((x) => x.id !== sp.id)
+                                  })
+                                }
+                                className="text-[var(--ddb-text-muted)] hover:text-red-500 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              onClick={() => castSpell(sp, sp.level)}
-                              className="px-2.5 py-1 rounded bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-[10px] font-bold uppercase cursor-pointer"
-                            >
-                              Cast
-                            </button>
-                            <button
-                              onClick={() =>
-                                onChange({
-                                  ...character,
-                                  spells: character.spells.filter((x) => x.id !== sp.id)
-                                })
-                              }
-                              className="text-[var(--ddb-text-muted)] hover:text-red-500 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                   </div>
                 )}
               </div>
