@@ -5,6 +5,7 @@ import compression from 'compression';
 import path from 'path';
 import fs from 'fs';
 import { getCachedCatalog, getCobaltStatus, initCompendiumStore, syncCatalogFromDdb } from './cobaltSync';
+import { importDdbCharacterByUrl } from './ddbImporter';
 import {
   deleteCharacterById,
   getCharacterById,
@@ -117,6 +118,23 @@ app.post('/api/cobalt/sync', async (req, res) => {
   } catch (err: any) {
     console.error('[Server] Cobalt sync failed:', err);
     res.status(500).json({ error: err?.message || 'Cobalt sync failed' });
+  }
+});
+
+app.post('/api/cobalt/import-character', async (req, res) => {
+  try {
+    const { urlOrId, ownerId, ownerName, cobaltToken } = req.body || {};
+    if (!urlOrId) return res.status(400).json({ error: 'D&D Beyond character URL or ID is required.' });
+    const imported = await importDdbCharacterByUrl(
+      String(urlOrId),
+      String(ownerId || 'guest'),
+      String(ownerName || 'Adventurer'),
+      typeof cobaltToken === 'string' ? cobaltToken : undefined
+    );
+    const saved = await upsertCharacter(imported);
+    res.json({ success: true, character: saved });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to import character from D&D Beyond.' });
   }
 });
 

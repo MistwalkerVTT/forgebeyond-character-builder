@@ -21,6 +21,7 @@ import { ManageSpellsDrawer } from './ManageSpellsDrawer';
 import { SpellDetailDrawer } from './SpellDetailDrawer';
 import { BestiaryPickerModal } from './BestiaryPickerModal';
 import { SheetInspectorDrawer, type InspectorTarget } from './SheetInspectorDrawer';
+import { LevelUpModal } from './LevelUpModal';
 import { applyWildShapeDamage, getConcentrationSaveDc, getConditionRollFlags } from '../engine/combatAutomation';
 import { syncCharacterToMistWalker } from '../services/mistwalkerBridge';
 import { RestModal } from './RestModal';
@@ -50,6 +51,7 @@ import {
 interface CharacterSheetProps {
   character: CharacterSheetData;
   catalog: CompendiumCatalog;
+  readOnly?: boolean;
   onChange: (updated: CharacterSheetData) => void;
   onEditBuilder: () => void;
   onRoll: (req: DiceRollRequest) => number;
@@ -68,6 +70,7 @@ const NEXT_PROF: Record<ProficiencyLevel, ProficiencyLevel> = {
 export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   character,
   catalog,
+  readOnly = false,
   onChange,
   onEditBuilder,
   onRoll
@@ -125,6 +128,8 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
     [character.activeWildShapeId, character.extras]
   );
   const [mwSyncMsg, setMwSyncMsg] = useState<string | null>(null);
+  const [levelUpOpen, setLevelUpOpen] = useState(false);
+  const [copiedDmLink, setCopiedDmLink] = useState(false);
   const [newExtraName, setNewExtraName] = useState('');
   const [newExtraCat, setNewExtraCat] = useState<'familiar' | 'wildshape' | 'mount' | 'companion' | 'sidekick'>('familiar');
   const [showAddMod, setShowAddMod] = useState(false);
@@ -525,6 +530,28 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             {copiedShare ? 'Copied' : 'Share'}
           </button>
           <button
+            onClick={() => {
+              const url = `${window.location.origin}/sheet/${character.id}?view=dm`;
+              navigator.clipboard?.writeText(url);
+              setCopiedDmLink(true);
+              setTimeout(() => setCopiedDmLink(false), 2000);
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-sky-500/60 hover:border-sky-400 bg-sky-950/50 text-sky-200 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+            title="Copy read-only DM View link (safe for your DM to inspect without editing)"
+          >
+            {copiedDmLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Shield className="w-3.5 h-3.5" />}
+            {copiedDmLink ? 'DM Link Copied' : 'DM View'}
+          </button>
+          {!readOnly && computed.totalLevel < 20 && (
+            <button
+              onClick={() => setLevelUpOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-emerald-500/70 hover:border-emerald-400 bg-emerald-950/60 text-emerald-200 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+              title="Guided Level Up Wizard"
+            >
+              <Plus className="w-3.5 h-3.5" /> Level Up
+            </button>
+          )}
+          <button
             onClick={() => setRestMode('short')}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-600 hover:border-amber-400 bg-[#1b232d] text-slate-100 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
           >
@@ -552,6 +579,14 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           </button>
         </div>
       </div>
+
+      {readOnly && (
+        <div className="rounded-xl border border-sky-500/50 bg-sky-950/50 px-4 py-2 text-xs text-sky-200 flex items-center justify-between">
+          <span>
+            <strong>Read-Only DM View</strong> — Inspecting {character.name}&apos;s live stats, HP, AC, and spells safely (edits disabled).
+          </span>
+        </div>
+      )}
 
       {/* ACTIVE WILD SHAPE / POLYMORPH FORM BANNER */}
       {activeWildShape && (
@@ -2627,6 +2662,16 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           })
         }
         onClose={() => setActiveSpellDrawer(null)}
+      />
+
+      {/* Guided Level-Up Wizard Modal */}
+      <LevelUpModal
+        open={levelUpOpen}
+        character={character}
+        catalog={catalog}
+        onChange={onChange}
+        onRoll={onRoll}
+        onClose={() => setLevelUpOpen(false)}
       />
 
       {/* Unified D&D Beyond Slide-Over Inspector Drawer (Defenses, Conditions, Items, Attacks, Skills, Saves) */}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CharacterSheetData } from './types/character';
 import type { CompendiumCatalog } from './types/compendium';
 import type { DiceRollRequest, DiceRollResult, RollMode } from './types/dice';
@@ -26,6 +26,7 @@ import { CharacterSheet } from './sheet/CharacterSheet';
 import { CobaltSyncModal } from './components/CobaltSyncModal';
 import { AuthModal } from './components/AuthModal';
 import { OfflineModal } from './components/OfflineModal';
+import { CompendiumBrowserModal } from './components/CompendiumBrowserModal';
 import { DiceTray } from './components/DiceTray';
 import {
   BookOpen,
@@ -70,6 +71,15 @@ export function App() {
   const [cobaltModalOpen, setCobaltModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+  const [compendiumBrowserOpen, setCompendiumBrowserOpen] = useState(false);
+  const [ddbImportOpen, setDdbImportOpen] = useState(false);
+  const [ddbImportUrl, setDdbImportUrl] = useState('');
+  const [ddbImportBusy, setDdbImportBusy] = useState(false);
+  const [ddbImportErr, setDdbImportErr] = useState<string | null>(null);
+  const isReadOnlyDmView = useMemo(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('view') === 'dm',
+    []
+  );
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [offlineSummary, setOfflineSummary] = useState<OfflineSummary | null>(null);
   const [saving, setSaving] = useState(false);
@@ -273,6 +283,14 @@ export function App() {
               <span className="hidden sm:inline">My Characters</span>
             </button>
             <button
+              onClick={() => setCompendiumBrowserOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-sky-300 hover:bg-white/10 cursor-pointer"
+              title="Browse Offline Compendium (Spells, Monsters, Items, Feats, Rules)"
+            >
+              <BookOpen className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Compendium</span>
+            </button>
+            <button
               onClick={() => setCobaltModalOpen(true)}
               className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-amber-300 hover:bg-white/10 cursor-pointer"
               title="Cobalt Compendium"
@@ -393,7 +411,18 @@ export function App() {
                   Create, level up, and play full D&amp;D 5e (2024 &amp; 2014) characters powered by your Cobalt D&amp;D Beyond catalog.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => {
+                    setDdbImportOpen((v) => !v);
+                    setDdbImportErr(null);
+                  }}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold uppercase cursor-pointer hover:border-sky-400"
+                  style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+                >
+                  <Sparkles className="w-4 h-4 text-sky-400" />
+                  Import DDB URL
+                </button>
                 <button
                   onClick={() => setCobaltModalOpen(true)}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold uppercase cursor-pointer hover:border-[var(--ddb-red)]"
@@ -410,6 +439,62 @@ export function App() {
                 </button>
               </div>
             </div>
+
+            {/* 1-Click D&D Beyond Character URL Importer */}
+            {ddbImportOpen && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!ddbImportUrl.trim() || !player) return;
+                  setDdbImportBusy(true);
+                  setDdbImportErr(null);
+                  try {
+                    const res = await fetch('/api/cobalt/import-character', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        urlOrId: ddbImportUrl.trim(),
+                        ownerId: player.uid,
+                        ownerName: player.displayName
+                      })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'Import failed');
+                    if (data.character) {
+                      setCharacters((prev) => [data.character, ...prev.filter((c) => c.id !== data.character.id)]);
+                      setDdbImportUrl('');
+                      setDdbImportOpen(false);
+                      navigate('sheet', data.character);
+                    }
+                  } catch (err: any) {
+                    setDdbImportErr(err?.message || 'Could not import character');
+                  } finally {
+                    setDdbImportBusy(false);
+                  }
+                }}
+                className="p-4 rounded-xl border space-y-2"
+                style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
+              >
+                <div className="text-xs font-bold uppercase text-sky-400">Import Character from D&amp;D Beyond URL</div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    value={ddbImportUrl}
+                    onChange={(e) => setDdbImportUrl(e.target.value)}
+                    placeholder="Paste https://www.dndbeyond.com/characters/123456789 or Character ID"
+                    className="flex-1 min-w-[240px] px-3 py-2 rounded-lg border text-xs bg-transparent"
+                    style={{ borderColor: 'var(--ddb-border)' }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={ddbImportBusy}
+                    className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold uppercase cursor-pointer"
+                  >
+                    {ddbImportBusy ? 'Importing...' : 'Import Character'}
+                  </button>
+                </div>
+                {ddbImportErr && <div className="text-xs text-red-400 font-semibold">{ddbImportErr}</div>}
+              </form>
+            )}
 
             {/* Player Handle + Roster Filter & Search */}
             <div
@@ -588,8 +673,13 @@ export function App() {
           <CharacterSheet
             character={activeCharacter}
             catalog={catalog}
-            onChange={handleCharacterChange}
-            onEditBuilder={() => navigate('builder', activeCharacter)}
+            readOnly={isReadOnlyDmView}
+            onChange={(next) => {
+              if (!isReadOnlyDmView) handleCharacterChange(next);
+            }}
+            onEditBuilder={() => {
+              if (!isReadOnlyDmView) navigate('builder', activeCharacter);
+            }}
             onRoll={handleRoll}
           />
         )}
@@ -623,6 +713,13 @@ export function App() {
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={(signedInPlayer) => setPlayer(signedInPlayer)}
+      />
+
+      {/* Offline Compendium Browser Modal */}
+      <CompendiumBrowserModal
+        open={compendiumBrowserOpen}
+        catalog={catalog}
+        onClose={() => setCompendiumBrowserOpen(false)}
       />
 
       {/* Offline Storage & Local Backup Modal */}
