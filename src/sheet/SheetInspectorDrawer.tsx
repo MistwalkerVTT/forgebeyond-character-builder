@@ -36,6 +36,8 @@ export type InspectorTarget =
   | { kind: 'defenses' }
   | { kind: 'buffs' }
   | { kind: 'currency' }
+  | { kind: 'senses' }
+  | { kind: 'proficiencies' }
   | { kind: 'customSpell' }
   | { kind: 'customItem' }
   | { kind: 'item'; itemId: string }
@@ -95,6 +97,11 @@ export const SheetInspectorDrawer: React.FC<SheetInspectorDrawerProps> = ({
   const [hbItemModVal, setHbItemModVal] = useState('1');
   const [hbItemDesc, setHbItemDesc] = useState('');
 
+  // Proficiencies & Senses quick-add state
+  const [newProfBucket, setNewProfBucket] = useState<'languages' | 'toolProficiencies' | 'weaponProficiencies' | 'armorProficiencies'>('languages');
+  const [newProfVal, setNewProfVal] = useState('');
+  const [newSenseLabel, setNewSenseLabel] = useState('');
+
   if (!target) return null;
 
   const toggleCondition = (cond: ConditionName) => {
@@ -108,6 +115,171 @@ export const SheetInspectorDrawer: React.FC<SheetInspectorDrawerProps> = ({
   };
 
   const renderBody = () => {
+    if (target.kind === 'senses') {
+      return (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-lg border border-slate-700 bg-[#0d1218] p-2.5">
+              <div className="text-[10px] uppercase text-slate-400">Perception</div>
+              <div className="text-lg font-extrabold text-white">{computed.passives.perception}</div>
+            </div>
+            <div className="rounded-lg border border-slate-700 bg-[#0d1218] p-2.5">
+              <div className="text-[10px] uppercase text-slate-400">Investigation</div>
+              <div className="text-lg font-extrabold text-white">{computed.passives.investigation}</div>
+            </div>
+            <div className="rounded-lg border border-slate-700 bg-[#0d1218] p-2.5">
+              <div className="text-[10px] uppercase text-slate-400">Insight</div>
+              <div className="text-lg font-extrabold text-white">{computed.passives.insight}</div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-700 bg-[#17202b] p-3.5 space-y-2">
+            <label className="text-[10px] font-bold uppercase text-amber-300">Darkvision Range (ft.)</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                max={300}
+                step={30}
+                value={character.speciesDarkvision || 0}
+                onChange={(e) => onChange({ ...character, speciesDarkvision: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                className="w-24 px-2.5 py-1.5 rounded border border-slate-600 bg-[#0d1218] text-white font-bold text-center"
+              />
+              <span className="text-slate-400">ft. (0 = none)</span>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-[10px] font-bold uppercase text-slate-400">Special Senses</div>
+            {computed.defenses.senses.length === 0 ? (
+              <div className="text-slate-500">No special senses active.</div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {computed.defenses.senses.map((s) => (
+                  <span key={s} className="px-2.5 py-1 rounded bg-sky-950/60 border border-sky-500/40 text-sky-200 font-semibold">
+                    {s}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-1.5 pt-1">
+              <input
+                value={newSenseLabel}
+                onChange={(e) => setNewSenseLabel(e.target.value)}
+                placeholder="e.g. Blindsight 10 ft., Keen Smell"
+                className="flex-1 px-2.5 py-1.5 rounded border border-slate-600 bg-[#0d1218] text-white"
+              />
+              <button
+                onClick={() => {
+                  if (!newSenseLabel.trim()) return;
+                  onChange({
+                    ...character,
+                    customModifiers: [
+                      ...(character.customModifiers || []),
+                      {
+                        id: uuidv4(),
+                        source: 'Custom Sense',
+                        kind: 'sense',
+                        target: 'sense',
+                        value: 1,
+                        label: newSenseLabel.trim(),
+                        active: true
+                      }
+                    ]
+                  });
+                  setNewSenseLabel('');
+                }}
+                className="px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold uppercase cursor-pointer"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (target.kind === 'proficiencies') {
+      const buckets: { key: 'languages' | 'armorProficiencies' | 'weaponProficiencies' | 'toolProficiencies'; label: string }[] = [
+        { key: 'languages', label: 'Languages' },
+        { key: 'armorProficiencies', label: 'Armor Proficiencies' },
+        { key: 'weaponProficiencies', label: 'Weapon Proficiencies' },
+        { key: 'toolProficiencies', label: 'Tool Proficiencies' }
+      ];
+      return (
+        <div className="space-y-4 text-xs">
+          {buckets.map((b) => {
+            const list = character[b.key] || [];
+            return (
+              <div key={b.key} className="rounded-lg border border-slate-800 bg-[#0e1319] p-2.5 space-y-1.5">
+                <div className="text-[10px] font-bold uppercase text-slate-400">{b.label}</div>
+                {list.length === 0 ? (
+                  <div className="text-slate-500">None</div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {list.map((entry) => (
+                      <span
+                        key={entry}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 border border-slate-600 text-slate-100 font-semibold"
+                      >
+                        {entry}
+                        <button
+                          onClick={() =>
+                            onChange({
+                              ...character,
+                              [b.key]: list.filter((x) => x !== entry)
+                            })
+                          }
+                          className="hover:text-red-400 cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <div className="space-y-2 border-t border-slate-800 pt-3">
+            <div className="text-[10px] font-bold uppercase text-amber-300">Add Proficiency or Language</div>
+            <div className="flex gap-1.5">
+              <select
+                value={newProfBucket}
+                onChange={(e) => setNewProfBucket(e.target.value as any)}
+                className="px-2 py-1.5 rounded border border-slate-600 bg-[#0d1218] text-white"
+              >
+                <option value="languages">Language</option>
+                <option value="toolProficiencies">Tool</option>
+                <option value="weaponProficiencies">Weapon</option>
+                <option value="armorProficiencies">Armor</option>
+              </select>
+              <input
+                value={newProfVal}
+                onChange={(e) => setNewProfVal(e.target.value)}
+                placeholder="e.g. Vehicles (Water), Sylvan"
+                className="flex-1 px-2.5 py-1.5 rounded border border-slate-600 bg-[#0d1218] text-white"
+              />
+              <button
+                onClick={() => {
+                  const val = newProfVal.trim();
+                  if (!val) return;
+                  const cur = character[newProfBucket] || [];
+                  if (cur.includes(val)) return;
+                  onChange({ ...character, [newProfBucket]: [...cur, val] });
+                  setNewProfVal('');
+                }}
+                className="px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold uppercase cursor-pointer"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (target.kind === 'buffs') {
       return (
         <div className="space-y-3">
@@ -637,6 +809,20 @@ export const SheetInspectorDrawer: React.FC<SheetInspectorDrawerProps> = ({
             </div>
           </div>
 
+          {/* Container Assignment */}
+          <div className="flex items-center justify-between gap-2 text-xs rounded-lg border border-slate-800 bg-[#0d1218] px-3 py-2">
+            <span className="text-[10px] font-bold uppercase text-slate-400">Container</span>
+            <select
+              value={item.containerId || 'equipment'}
+              onChange={(e) => updateItem({ containerId: e.target.value })}
+              className="px-2 py-1 rounded border border-slate-700 bg-[#151c25] text-white text-xs font-semibold"
+            >
+              {(character.containers || [{ id: 'equipment', name: 'Equipment' }]).map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+
           {item.modifiers && item.modifiers.length > 0 && (
             <div className="rounded-xl border border-purple-500/30 bg-purple-950/20 p-3 space-y-1.5">
               <div className="text-[10px] font-extrabold uppercase tracking-wider text-purple-300 flex items-center gap-1">
@@ -901,7 +1087,11 @@ export const SheetInspectorDrawer: React.FC<SheetInspectorDrawerProps> = ({
   const title =
     target.kind === 'defenses'
       ? 'Defenses & Conditions'
-      : target.kind === 'buffs'
+      : target.kind === 'senses'
+        ? 'Senses & Passives'
+        : target.kind === 'proficiencies'
+          ? 'Proficiencies & Languages'
+          : target.kind === 'buffs'
         ? 'Active Combat Buffs'
         : target.kind === 'currency'
           ? 'Manage Currency'

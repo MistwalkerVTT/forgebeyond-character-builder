@@ -291,6 +291,7 @@ export interface CharacterSheetData {
   // Identity
   name: string;
   avatarUrl?: string;
+  sheetTheme?: 'classic' | 'arctic' | 'crimson' | 'emerald' | 'arcane';
   xp: number;
   preferences: CharacterPreferences;
 

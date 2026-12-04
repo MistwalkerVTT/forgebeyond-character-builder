@@ -503,7 +503,19 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
       </div>
 
       {/* CHARACTER HEADER BANNER (Stavros Style — Desktop & Tablet) */}
-      <div className="hidden lg:flex rounded-xl border border-slate-700 bg-[#141a22]/95 px-4 py-3 flex-wrap items-center justify-between gap-4 shadow-lg">
+      <div
+        className={`hidden lg:flex rounded-xl border px-4 py-3 flex-wrap items-center justify-between gap-4 shadow-lg ${
+          character.sheetTheme === 'arctic'
+            ? 'border-sky-400/70 bg-gradient-to-r from-[#0e1b29]/95 via-[#132538]/95 to-[#141a22]/95'
+            : character.sheetTheme === 'crimson'
+              ? 'border-red-500/70 bg-gradient-to-r from-[#241115]/95 via-[#1a1318]/95 to-[#141a22]/95'
+              : character.sheetTheme === 'emerald'
+                ? 'border-emerald-500/70 bg-gradient-to-r from-[#0f221b]/95 via-[#131f20]/95 to-[#141a22]/95'
+                : character.sheetTheme === 'arcane'
+                  ? 'border-purple-500/70 bg-gradient-to-r from-[#1e122c]/95 via-[#191627]/95 to-[#141a22]/95'
+                  : 'border-slate-700 bg-[#141a22]/95'
+        }`}
+      >
         <div className="flex items-center gap-3.5">
           <PortraitUploader
             avatarUrl={character.avatarUrl}
@@ -701,6 +713,35 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             Buffs{activeBuffCount > 0 ? ` (${activeBuffCount} ON)` : ''}
           </span>
         </button>
+
+        <button
+          onClick={() => setInspectorTarget({ kind: 'senses' })}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700 hover:border-sky-400 bg-[#141a22]/90 text-[11px] font-bold uppercase tracking-wider text-slate-200 cursor-pointer transition"
+        >
+          Senses (PP {computed.passives.perception})
+        </button>
+
+        <button
+          onClick={() => setInspectorTarget({ kind: 'proficiencies' })}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700 hover:border-sky-400 bg-[#141a22]/90 text-[11px] font-bold uppercase tracking-wider text-slate-200 cursor-pointer transition"
+        >
+          Proficiencies &amp; Languages
+        </button>
+
+        {!readOnly && (
+          <select
+            value={character.sheetTheme || 'classic'}
+            onChange={(e) => onChange({ ...character, sheetTheme: e.target.value as any })}
+            title="Character Sheet Accent Theme"
+            className="ml-auto px-2 py-1 rounded-lg border border-slate-700 bg-[#141a22] text-[10px] font-bold uppercase text-slate-300 cursor-pointer"
+          >
+            <option value="classic">Theme: Classic</option>
+            <option value="arctic">Theme: Arctic Frost</option>
+            <option value="crimson">Theme: Crimson</option>
+            <option value="emerald">Theme: Emerald</option>
+            <option value="arcane">Theme: Arcane</option>
+          </select>
+        )}
 
         {conditionFlags.attackRoll && (
           <span
@@ -980,37 +1021,92 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             </div>
 
             {character.hpCurrent === 0 && (
-              <div className="flex items-center justify-between pt-1 border-t border-slate-700 text-[10px]">
-                <span className="font-bold text-red-400 flex items-center gap-1">
-                  <Skull className="w-3 h-3" /> Death Saves
-                </span>
-                <button
-                  onClick={() => {
-                    const roll = onRoll({
-                      label: 'Death Saving Throw',
-                      formula: '1d20',
-                      rollType: 'deathSave',
-                      characterName: character.name
-                    });
-                    if (roll === 20) {
-                      onChange({ ...character, hpCurrent: 1, deathSaves: { successes: 0, failures: 0 } });
-                    } else if (roll >= 10) {
-                      onChange({
-                        ...character,
-                        deathSaves: { ...character.deathSaves, successes: Math.min(3, character.deathSaves.successes + 1) }
-                      });
-                    } else {
-                      const add = roll === 1 ? 2 : 1;
-                      onChange({
-                        ...character,
-                        deathSaves: { ...character.deathSaves, failures: Math.min(3, character.deathSaves.failures + add) }
-                      });
-                    }
-                  }}
-                  className="ddb-roll-pill px-2 py-0.5 text-[10px] border-red-500 text-red-200"
-                >
-                  Roll ({character.deathSaves.successes}✓ / {character.deathSaves.failures}✕)
-                </button>
+              <div className="pt-1.5 border-t border-red-500/40 space-y-1.5 text-[10px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-red-400 flex items-center gap-1 uppercase">
+                    <Skull className="w-3 h-3" /> Death Saves
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => {
+                        const roll = onRoll({
+                          label: 'Death Saving Throw',
+                          formula: '1d20',
+                          rollType: 'deathSave',
+                          characterName: character.name
+                        });
+                        if (roll === 20) {
+                          onChange({ ...character, hpCurrent: 1, deathSaves: { successes: 0, failures: 0 } });
+                        } else if (roll >= 10) {
+                          onChange({
+                            ...character,
+                            deathSaves: { ...character.deathSaves, successes: Math.min(3, character.deathSaves.successes + 1) }
+                          });
+                        } else {
+                          const add = roll === 1 ? 2 : 1;
+                          onChange({
+                            ...character,
+                            deathSaves: { ...character.deathSaves, failures: Math.min(3, character.deathSaves.failures + add) }
+                          });
+                        }
+                      }}
+                      className="ddb-roll-pill px-2 py-0.5 text-[10px] border-red-500 text-red-200"
+                    >
+                      Roll
+                    </button>
+                    <button
+                      onClick={() => onChange({ ...character, deathSaves: { successes: 3, failures: 0 } })}
+                      className="px-1.5 py-0.5 rounded bg-emerald-900/60 border border-emerald-500/50 text-emerald-200 font-bold uppercase cursor-pointer"
+                      title="Mark Stabilized"
+                    >
+                      Stabilize
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    <span className="text-emerald-400 font-bold">S:</span>
+                    {[1, 2, 3].map((pip) => (
+                      <button
+                        key={`s-${pip}`}
+                        onClick={() =>
+                          onChange({
+                            ...character,
+                            deathSaves: {
+                              ...character.deathSaves,
+                              successes: character.deathSaves.successes === pip ? pip - 1 : pip
+                            }
+                          })
+                        }
+                        className={`w-3 h-3 rounded-full border cursor-pointer ${
+                          character.deathSaves.successes >= pip
+                            ? 'bg-emerald-400 border-emerald-300'
+                            : 'border-slate-500'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-red-400 font-bold">F:</span>
+                    {[1, 2, 3].map((pip) => (
+                      <button
+                        key={`f-${pip}`}
+                        onClick={() =>
+                          onChange({
+                            ...character,
+                            deathSaves: {
+                              ...character.deathSaves,
+                              failures: character.deathSaves.failures === pip ? pip - 1 : pip
+                            }
+                          })
+                        }
+                        className={`w-3 h-3 rounded-full border cursor-pointer ${
+                          character.deathSaves.failures >= pip ? 'bg-red-500 border-red-400' : 'border-slate-500'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -1299,8 +1395,16 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             {activeTab === 'actions' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex gap-1.5">
-                    {(['all', 'attack', 'limited'] as const).map((f) => (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['attack', 'Attacks'],
+                        ['bonus', 'Bonus'],
+                        ['reaction', 'Reaction'],
+                        ['limited', 'Limited Use']
+                      ] as const
+                    ).map(([f, label]) => (
                       <button
                         key={f}
                         onClick={() => setActionFilter(f)}
@@ -1308,7 +1412,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                           actionFilter === f ? 'bg-[var(--ddb-red)] text-white' : 'bg-black/5 dark:bg-white/5 text-[var(--ddb-text-muted)]'
                         }`}
                       >
-                        {f === 'all' ? 'All' : f === 'attack' ? 'Attacks' : 'Limited Use'}
+                        {label}
                       </button>
                     ))}
                   </div>
@@ -2279,17 +2383,11 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                         />
                         <div className="min-w-0">
                           <button
-                            onClick={() =>
-                              setDrawer({
-                                title: item.name,
-                                subtitle: `${item.category}${item.rarity ? ` • ${item.rarity}` : ''} • ${item.weight} lb`,
-                                tags: item.properties || [],
-                                description: item.description || 'No description.'
-                              })
-                            }
-                            className="font-bold hover:text-[var(--ddb-red)] cursor-pointer text-left truncate"
+                            onClick={() => setInspectorTarget({ kind: 'item', itemId: item.id })}
+                            className="font-bold hover:text-sky-300 cursor-pointer text-left truncate"
+                            title="Inspect / Customize Item, Modifiers & Container"
                           >
-                            {item.name} {item.isMagical && <span className="text-purple-500">✦</span>}
+                            {item.name} {item.isMagical && <span className="text-purple-400">✦</span>}
                           </button>
                           <div className="text-[10px] text-[var(--ddb-text-muted)]">
                             {item.weight * item.quantity} lb
@@ -2813,6 +2911,14 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
         pactSlotsUsed={character.pactSlotsUsed || 0}
         characterLevel={computed.totalLevel}
         onCast={(sp, lvl) => castSpell(sp, lvl)}
+        onCastRitual={(sp) => {
+          onChange({
+            ...character,
+            concentratingOn: sp.concentration ? sp.name : character.concentratingOn
+          });
+          setMwSyncMsg(`Cast ${sp.name} as a Ritual (0 spell slots used).`);
+          setTimeout(() => setMwSyncMsg(null), 3500);
+        }}
         onRollDamage={(sp, lvl, formula) =>
           onRoll({
             label: `${sp.name}${lvl > sp.level ? ` (Upcast Lvl ${lvl})` : ''}`,

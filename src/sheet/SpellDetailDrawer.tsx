@@ -12,6 +12,7 @@ interface SpellDetailDrawerProps {
   pactSlotsUsed: number;
   characterLevel?: number;
   onCast: (spell: CharacterSpell, castLevel: number) => void;
+  onCastRitual?: (spell: CharacterSpell) => void;
   onRollDamage?: (spell: CharacterSpell, castLevel: number, formula: string) => void;
   onClose: () => void;
 }
@@ -31,6 +32,7 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
   pactSlotsUsed,
   characterLevel = 1,
   onCast,
+  onCastRitual,
   onRollDamage,
   onClose
 }) => {
@@ -83,7 +85,7 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
 
         {/* Exact D&D Beyond Cast + LEVEL [ - ] 1st [ + ] Bar (Matches Screenshot 1) */}
         <div className="px-5 py-3 bg-[#161c24] border-b border-slate-700 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               disabled={spell.level > 0 && currentSlot && currentSlot.remaining <= 0}
               onClick={() => onCast(spell, castLevel)}
@@ -91,6 +93,15 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
             >
               {spell.level === 0 ? 'Cast' : `Cast (${currentSlot?.remaining ?? 0} left)`}
             </button>
+            {spell.ritual && spell.level > 0 && onCastRitual && (
+              <button
+                onClick={() => onCastRitual(spell)}
+                className="px-2.5 py-1.5 rounded border border-sky-500/70 bg-sky-950/60 hover:bg-sky-600 text-sky-200 hover:text-white font-extrabold text-[10px] uppercase tracking-wider cursor-pointer"
+                title="Cast as a Ritual (+10 min casting time, consumes ZERO spell slots)"
+              >
+                Ritual (Free)
+              </button>
+            )}
           </div>
 
           {spell.level > 0 && maxLvl > minLvl && (

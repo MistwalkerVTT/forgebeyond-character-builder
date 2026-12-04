@@ -298,6 +298,23 @@ export function App() {
               <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Cobalt Compendium</span>
             </button>
+            {characters.length > 1 && view !== 'roster' && activeCharacter && (
+              <select
+                value={activeCharacter.id}
+                onChange={(e) => {
+                  const next = characters.find((c) => c.id === e.target.value);
+                  if (next) navigate(view, next);
+                }}
+                title="Quick Switch Character"
+                className="hidden md:block ml-1 px-2 py-1 rounded bg-white/10 border border-slate-600 text-[11px] font-bold text-slate-100 cursor-pointer max-w-[160px]"
+              >
+                {characters.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-[#12171e] text-white">
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </nav>
         </div>
 
