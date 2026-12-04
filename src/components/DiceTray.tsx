@@ -352,15 +352,32 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
                     className="p-2.5 rounded-lg border text-xs"
                     style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold">{r.label}</span>
-                      <span
-                        className={`text-base font-extrabold ${
-                          r.isNat20 ? 'text-emerald-500' : r.isNat1 ? 'text-red-500' : ''
-                        }`}
-                      >
-                        {r.total}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold truncate">{r.label}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() =>
+                            onRoll({
+                              label: r.label,
+                              formula: r.formula,
+                              rollType: r.rollType,
+                              damageType: r.damageType,
+                              characterName: r.characterName
+                            })
+                          }
+                          className="px-1.5 py-0.5 rounded border border-slate-500/50 hover:border-amber-400 text-[9px] font-bold uppercase cursor-pointer"
+                          title="Reroll"
+                        >
+                          Reroll
+                        </button>
+                        <span
+                          className={`text-base font-extrabold ${
+                            r.isNat20 ? 'text-emerald-500' : r.isNat1 ? 'text-red-500' : ''
+                          }`}
+                        >
+                          {r.total}
+                        </span>
+                      </div>
                     </div>
                     <div className="text-[11px] font-mono text-[var(--ddb-text-muted)] flex justify-between mt-0.5">
                       <span>

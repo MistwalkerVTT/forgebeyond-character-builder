@@ -15,6 +15,7 @@ import { computeUpcastEffect, getClassSpellLimits } from '../src/engine/spellSca
 import { getAutoResourcesForCharacter } from '../src/engine/classFeatureRules';
 import { getUnlockedSubclassSpells } from '../src/engine/subclassSpells';
 import { getBuilderChoicesForClass } from '../src/engine/builderChoices';
+import { doubleDiceForCrit, getConcentrationSaveDc, getConditionRollFlags } from '../src/engine/combatAutomation';
 
 // 1. Default Fighter Lvl 1 check
 const f = createBlankCharacter('u1', 'Tester');
@@ -188,5 +189,15 @@ assert.equal(druidRes.some((r) => r.name === 'Wild Shape' && r.resetOn === 'shor
 assert.equal(druidRes.some((r) => r.name === 'Natural Recovery' && r.resetOn === 'long'), true);
 assert.equal(getUnlockedSubclassSpells('Circle of the Land: Coast', 8).length, 6);
 assert.equal(getBuilderChoicesForClass(druid8.classes[0]).some((c) => c.id === 'land-terrain'), true);
+
+// 11. Tier 1 Fluid Backbone: Concentration DC, Condition Flags, Crit Doubling
+assert.equal(getConcentrationSaveDc(12), 10);
+assert.equal(getConcentrationSaveDc(26), 13);
+assert.equal(doubleDiceForCrit('1d8+2'), '2d8+2');
+assert.equal(doubleDiceForCrit('2d6+3+1d6'), '4d6+3+2d6');
+const condFlags = getConditionRollFlags(['Poisoned'], 2, '2024');
+assert.equal(condFlags.attackRoll, 'dis');
+assert.equal(condFlags.d20Penalty, -4);
+assert.equal(condFlags.speedPenaltyFt, 10);
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');

@@ -20,6 +20,8 @@ import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
 import { ManageSpellsDrawer } from './ManageSpellsDrawer';
 import { SpellDetailDrawer } from './SpellDetailDrawer';
 import { BestiaryPickerModal } from './BestiaryPickerModal';
+import { SheetInspectorDrawer, type InspectorTarget } from './SheetInspectorDrawer';
+import { getConcentrationSaveDc, getConditionRollFlags } from '../engine/combatAutomation';
 import { RestModal } from './RestModal';
 import { PortraitUploader } from '../components/PortraitUploader';
 import {
@@ -105,6 +107,18 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   const [newResReset, setNewResReset] = useState<'short' | 'long'>('short');
   const [showAddExtra, setShowAddExtra] = useState(false);
   const [bestiaryPickerOpen, setBestiaryPickerOpen] = useState(false);
+  const [inspectorTarget, setInspectorTarget] = useState<InspectorTarget | null>(null);
+  const [concentrationCheck, setConcentrationCheck] = useState<{
+    spellName: string;
+    dc: number;
+    damage: number;
+    rolled?: number;
+    passed?: boolean;
+  } | null>(null);
+  const conditionFlags = useMemo(
+    () => getConditionRollFlags(character.activeConditions, character.exhaustion, character.preferences.edition),
+    [character.activeConditions, character.exhaustion, character.preferences.edition]
+  );
   const [newExtraName, setNewExtraName] = useState('');
   const [newExtraCat, setNewExtraCat] = useState<'familiar' | 'wildshape' | 'mount' | 'companion' | 'sidekick'>('familiar');
   const [showAddMod, setShowAddMod] = useState(false);
@@ -131,6 +145,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
       }
       const nextHp = Math.max(0, character.hpCurrent - remaining);
       onChange({ ...character, hpCurrent: nextHp, hpTemp: nextTemp });
+      if (character.concentratingOn && amt > 0) {
+        setConcentrationCheck({
+          spellName: character.concentratingOn,
+          dc: getConcentrationSaveDc(amt),
+          damage: amt
+        });
+      }
     }
     setHpDelta('');
   };
@@ -473,6 +494,100 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             <Download className="w-3.5 h-3.5" /> MistWalker JSON
           </button>
         </div>
+      </div>
+
+      {/* ACTIVE COMBAT BAR: Defenses/Conditions Trigger + Concentration Auto-Save Prompt */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={() => setInspectorTarget({ kind: 'defenses' })}
+          className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-700 hover:border-amber-400 bg-[#141a22]/90 text-xs text-slate-200 cursor-pointer transition"
+        >
+          <Shield className="w-3.5 h-3.5 text-amber-400" />
+          <span className="font-bold uppercase tracking-wider text-[11px]">Defenses &amp; Conditions</span>
+          {computed.defenses.resistances.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-sky-900/60 border border-sky-500/40 text-sky-200 text-[10px] font-bold">
+              Res: {computed.defenses.resistances.slice(0, 2).join(', ')}{computed.defenses.resistances.length > 2 ? ` +${computed.defenses.resistances.length - 2}` : ''}
+            </span>
+          )}
+          {character.activeConditions.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-red-900/70 border border-red-500/50 text-red-200 text-[10px] font-bold">
+              {character.activeConditions.join(', ')}
+            </span>
+          )}
+          {character.exhaustion > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-900/70 border border-amber-500/50 text-amber-200 text-[10px] font-bold">
+              Exhaustion {character.exhaustion}
+            </span>
+          )}
+        </button>
+
+        {conditionFlags.attackRoll && (
+          <span
+            className={`px-2 py-1 rounded text-[10px] font-extrabold uppercase border ${
+              conditionFlags.attackRoll === 'adv'
+                ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
+                : 'bg-red-950/60 border-red-500/50 text-red-300'
+            }`}
+          >
+            Attacks: {conditionFlags.attackRoll === 'adv' ? 'ADV' : 'DIS'}
+          </span>
+        )}
+
+        {character.concentratingOn && (
+          <div className="flex items-center gap-2 px-3 py-1 rounded-lg border border-amber-500/60 bg-amber-950/40 text-xs text-amber-200">
+            <span className="font-bold">Concentrating: {character.concentratingOn}</span>
+            <button
+              onClick={() => {
+                onChange({ ...character, concentratingOn: null });
+                setConcentrationCheck(null);
+              }}
+              className="px-1.5 py-0.5 rounded bg-black/30 hover:bg-red-700 text-[10px] font-bold uppercase cursor-pointer"
+            >
+              Drop
+            </button>
+          </div>
+        )}
+
+        {concentrationCheck && (
+          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg border border-red-500 bg-red-950/70 text-xs text-white shadow-lg">
+            <span className="font-bold">
+              Concentration Save ({concentrationCheck.spellName}) — DC {concentrationCheck.dc}
+              {concentrationCheck.rolled !== undefined && (
+                <span className={concentrationCheck.passed ? ' text-emerald-300 ml-1.5' : ' text-red-300 ml-1.5'}>
+                  • Rolled {concentrationCheck.rolled} ({concentrationCheck.passed ? 'PASSED ✓' : 'FAILED ✕'})
+                </span>
+              )}
+            </span>
+            {concentrationCheck.rolled === undefined ? (
+              <button
+                onClick={() => {
+                  const conSave = computed.saves.con.total;
+                  const rolled = onRoll({
+                    label: `Concentration Save (${concentrationCheck.spellName}, DC ${concentrationCheck.dc})`,
+                    formula: `1d20${formatSigned(conSave)}`,
+                    rollType: 'save',
+                    characterName: character.name
+                  });
+                  const passed = rolled >= concentrationCheck.dc;
+                  setConcentrationCheck({ ...concentrationCheck, rolled, passed });
+                  if (!passed) {
+                    onChange({ ...character, concentratingOn: null });
+                  }
+                }}
+                className="ddb-roll-pill px-2.5 py-0.5 text-[11px]"
+              >
+                Roll CON {formatSigned(computed.saves.con.total)}
+              </button>
+            ) : (
+              <button
+                onClick={() => setConcentrationCheck(null)}
+                className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold uppercase cursor-pointer"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* TOP STRIP: 6 ABILITIES + PB + SPEED + INSPIRATION + INIT + AC + HP */}
@@ -2375,6 +2490,16 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           })
         }
         onClose={() => setActiveSpellDrawer(null)}
+      />
+
+      {/* Unified D&D Beyond Slide-Over Inspector Drawer (Defenses, Conditions, Items, Attacks, Skills, Saves) */}
+      <SheetInspectorDrawer
+        target={inspectorTarget}
+        character={character}
+        computed={computed}
+        onChange={onChange}
+        onRoll={onRoll}
+        onClose={() => setInspectorTarget(null)}
       />
 
       {/* Offline Bestiary Picker (Wild Shape / Polymorph / Companions) */}
