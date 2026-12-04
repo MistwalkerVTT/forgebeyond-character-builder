@@ -1,0 +1,19 @@
+{
+  "name": "ForgeBeyond — D&D 5e Character Builder & Sheet",
+  "short_name": "ForgeBeyond",
+  "description": "Offline-ready D&D 5e (2024 & 2014) Character Builder & Interactive Character Sheet.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0f14",
+  "theme_color": "#12181c",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

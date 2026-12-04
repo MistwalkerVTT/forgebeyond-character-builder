@@ -9,6 +9,20 @@ import {
   onAuthStateChanged
 } from 'firebase/auth';
 import type { CharacterSheetData } from '../types/character';
+import type { CompendiumCatalog } from '../types/compendium';
+import {
+  idbDeleteCharacter,
+  idbGetAllCharacters,
+  idbGetAllPendingOps,
+  idbGetCharacter,
+  idbGetPendingOp,
+  idbLoadCompendium,
+  idbPutAllCharacters,
+  idbPutCharacter,
+  idbQueuePendingOp,
+  idbRemovePendingOp,
+  idbSaveCompendium
+} from './offlineDb';
 
 export interface PlayerIdentity {
   uid: string;
@@ -240,32 +254,114 @@ function writeLocalCache(list: CharacterSheetData[]) {
   } catch {}
 }
 
-// Server-first persistence:
-// The Render Express server (/api/characters) is permanently backed by Google Cloud Firestore,
-// so every player creation survives Render restarts & is accessible from any device.
+// Offline-first + Cloud-synced persistence:
+// - IndexedDB caches all characters (with portraits) & the full Cobalt Compendium locally so the app works 100% offline.
+// - Any edits made offline are queued in IndexedDB (pendingOps) and automatically synced to Render/Firestore when back online.
+
+export async function syncPendingOperations(): Promise<{ synced: number; remaining: number }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const ops = await idbGetAllPendingOps();
+    return { synced: 0, remaining: ops.length };
+  }
+
+  const ops = await idbGetAllPendingOps();
+  let synced = 0;
+
+  for (const op of ops) {
+    try {
+      if (op.op === 'upsert' && op.character) {
+        const res = await fetch(`/api/characters/${encodeURIComponent(op.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ character: op.character })
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const saved = json.character || op.character;
+          await idbPutCharacter(saved);
+          await idbRemovePendingOp(op.id);
+          synced++;
+        }
+      } else if (op.op === 'delete') {
+        const res = await fetch(`/api/characters/${encodeURIComponent(op.id)}`, { method: 'DELETE' });
+        if (res.ok || res.status === 404) {
+          await idbDeleteCharacter(op.id);
+          await idbRemovePendingOp(op.id);
+          synced++;
+        }
+      }
+    } catch {
+      // Still offline or server unreachable — keep queued
+    }
+  }
+
+  const left = await idbGetAllPendingOps();
+  return { synced, remaining: left.length };
+}
 
 export async function listCharacters(ownerId?: string): Promise<CharacterSheetData[]> {
+  // Flush any offline edits first so server list reflects them
+  await syncPendingOperations();
+  const pendingOps = await idbGetAllPendingOps();
+  const pendingMap = new Map(pendingOps.map((p) => [p.id, p]));
+
   try {
     const url = ownerId ? `/api/characters?ownerId=${encodeURIComponent(ownerId)}` : '/api/characters';
     const res = await fetch(url);
     if (res.ok) {
       const json = await res.json();
       const serverList: CharacterSheetData[] = json.characters || [];
-      writeLocalCache(serverList);
-      return serverList;
+      // Preserve any still-pending local edits/deletes over stale server copies
+      const merged: CharacterSheetData[] = [];
+      const seen = new Set<string>();
+      for (const c of serverList) {
+        seen.add(c.id);
+        const pending = pendingMap.get(c.id);
+        if (pending?.op === 'delete') continue;
+        if (pending?.op === 'upsert' && pending.character) {
+          merged.push(pending.character);
+        } else {
+          merged.push(c);
+        }
+      }
+      for (const p of pendingOps) {
+        if (p.op === 'upsert' && p.character && !seen.has(p.id)) {
+          merged.unshift(p.character);
+        }
+      }
+      await idbPutAllCharacters(merged);
+      writeLocalCache(merged);
+      return merged;
     }
   } catch {}
+
+  const idbList = await idbGetAllCharacters();
+  if (idbList.length > 0) return idbList;
   return readLocalCache();
 }
 
 export async function loadCharacterById(id: string): Promise<CharacterSheetData | null> {
+  // If we have an unsynced local edit for this character, prefer it (and try to sync)
+  const pending = await idbGetPendingOp(id);
+  if (pending?.op === 'delete') return null;
+  if (pending?.op === 'upsert' && pending.character) {
+    syncPendingOperations().catch(() => {});
+    return pending.character;
+  }
+
   try {
     const res = await fetch(`/api/characters/${encodeURIComponent(id)}`);
     if (res.ok) {
       const json = await res.json();
-      if (json.character) return json.character;
+      if (json.character) {
+        await idbPutCharacter(json.character);
+        return json.character;
+      }
     }
   } catch {}
+
+  const cached = await idbGetCharacter(id);
+  if (cached) return cached;
   return readLocalCache().find((c) => c.id === id) || null;
 }
 
@@ -274,6 +370,11 @@ export async function saveCharacter(character: CharacterSheetData): Promise<Char
     ...character,
     updatedAt: new Date().toISOString()
   };
+
+  // Always persist locally in IndexedDB immediately (survives offline reloads)
+  await idbPutCharacter(stamped);
+  const local = readLocalCache().filter((c) => c.id !== stamped.id);
+  writeLocalCache([stamped, ...local]);
 
   try {
     const res = await fetch(`/api/characters/${encodeURIComponent(stamped.id)}`, {
@@ -284,22 +385,57 @@ export async function saveCharacter(character: CharacterSheetData): Promise<Char
     if (res.ok) {
       const json = await res.json();
       const saved = json.character || stamped;
-      const local = readLocalCache().filter((c) => c.id !== saved.id);
-      writeLocalCache([saved, ...local]);
+      await idbPutCharacter(saved);
+      await idbRemovePendingOp(saved.id);
+      const updatedLocal = readLocalCache().filter((c) => c.id !== saved.id);
+      writeLocalCache([saved, ...updatedLocal]);
       return saved;
     }
   } catch (err) {
-    console.warn('[StorageAdapter] Server save failed, cached locally:', err);
+    console.warn('[StorageAdapter] Offline or server unreachable — queued for sync:', err);
   }
 
-  const local = readLocalCache().filter((c) => c.id !== stamped.id);
-  writeLocalCache([stamped, ...local]);
+  await idbQueuePendingOp({
+    id: stamped.id,
+    op: 'upsert',
+    character: stamped,
+    queuedAt: new Date().toISOString()
+  });
   return stamped;
 }
 
 export async function removeCharacter(id: string): Promise<void> {
-  try {
-    await fetch(`/api/characters/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  } catch {}
+  await idbDeleteCharacter(id);
   writeLocalCache(readLocalCache().filter((c) => c.id !== id));
+
+  try {
+    const res = await fetch(`/api/characters/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.ok || res.status === 404) {
+      await idbRemovePendingOp(id);
+      return;
+    }
+  } catch {}
+
+  await idbQueuePendingOp({
+    id,
+    op: 'delete',
+    queuedAt: new Date().toISOString()
+  });
+}
+
+export async function loadCachedCompendium(): Promise<CompendiumCatalog | null> {
+  const rec = await idbLoadCompendium();
+  return rec?.catalog ?? null;
+}
+
+export async function fetchAndCacheCompendium(): Promise<CompendiumCatalog | null> {
+  try {
+    const res = await fetch('/api/compendium');
+    if (res.ok) {
+      const data: CompendiumCatalog = await res.json();
+      await idbSaveCompendium(data);
+      return data;
+    }
+  } catch {}
+  return loadCachedCompendium();
 }

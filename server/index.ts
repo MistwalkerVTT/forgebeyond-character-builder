@@ -142,6 +142,11 @@ app.delete('/api/characters/:id', async (req, res) => {
 // Serve Vite production build if present
 const distDir = path.resolve(process.cwd(), 'dist');
 if (fs.existsSync(distDir)) {
+  app.get('/sw.js', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.sendFile(path.join(distDir, 'sw.js'));
+  });
   app.use(express.static(distDir));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();

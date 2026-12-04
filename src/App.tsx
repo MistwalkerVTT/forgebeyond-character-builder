@@ -7,24 +7,31 @@ import { computeCharacter } from './engine/characterCalculator';
 import { evaluateDiceRoll } from './engine/diceEngine';
 import {
   completeGoogleRedirectIfNeeded,
+  fetchAndCacheCompendium,
   listCharacters,
+  loadCachedCompendium,
   loadCharacterById,
   removeCharacter,
   saveCharacter,
   signOutPlayer,
   subscribeAuth,
+  syncPendingOperations,
   updateGuestDisplayName,
   type PlayerIdentity
 } from './services/storageAdapter';
+import { getOfflineSummary, type OfflineSummary } from './services/offlineDb';
 import { CharacterBuilder } from './builder/CharacterBuilder';
 import { CharacterSheet } from './sheet/CharacterSheet';
 import { CobaltSyncModal } from './components/CobaltSyncModal';
 import { AuthModal } from './components/AuthModal';
+import { OfflineModal } from './components/OfflineModal';
 import { DiceTray } from './components/DiceTray';
 import {
   BookOpen,
   Check,
   Cloud,
+  CloudOff,
+  HardDrive,
   LogIn,
   LogOut,
   Moon,
@@ -34,7 +41,8 @@ import {
   Sparkles,
   Sun,
   Trash2,
-  Users
+  Users,
+  WifiOff
 } from 'lucide-react';
 
 type ViewMode = 'roster' | 'builder' | 'sheet';
@@ -60,6 +68,9 @@ export function App() {
   const [catalog, setCatalog] = useState<CompendiumCatalog>(EMPTY_CATALOG);
   const [cobaltModalOpen, setCobaltModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [offlineSummary, setOfflineSummary] = useState<OfflineSummary | null>(null);
   const [saving, setSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [rosterFilter, setRosterFilter] = useState<'all' | 'mine'>('all');
@@ -73,15 +84,42 @@ export function App() {
   const [showGameLog, setShowGameLog] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
 
-  const fetchCatalog = useCallback(async () => {
-    try {
-      const res = await fetch('/api/compendium');
-      if (res.ok) {
-        const data = await res.json();
-        setCatalog(data);
-      }
-    } catch {}
+  const refreshOfflineSummary = useCallback(async () => {
+    const summary = await getOfflineSummary();
+    setOfflineSummary(summary);
   }, []);
+
+  const fetchCatalog = useCallback(async () => {
+    // Load cached compendium from IndexedDB immediately so offline / slow boot is instant
+    const cached = await loadCachedCompendium();
+    if (cached && (cached.counts.spells > 0 || cached.counts.items > 0)) {
+      setCatalog(cached);
+    }
+    // Then refresh from server when online and persist back to IndexedDB
+    const fresh = await fetchAndCacheCompendium();
+    if (fresh) {
+      setCatalog(fresh);
+    }
+    await refreshOfflineSummary();
+  }, [refreshOfflineSummary]);
+
+  const handleSyncPending = useCallback(async () => {
+    const { synced } = await syncPendingOperations();
+    if (synced > 0 && player) {
+      const list = await listCharacters(player.uid);
+      setCharacters(list);
+    }
+    await refreshOfflineSummary();
+  }, [player, refreshOfflineSummary]);
+
+  const handleRefreshOfflineCache = useCallback(async () => {
+    await fetchCatalog();
+    if (player) {
+      const list = await listCharacters(player.uid);
+      setCharacters(list);
+    }
+    await refreshOfflineSummary();
+  }, [fetchCatalog, player, refreshOfflineSummary]);
 
   useEffect(() => {
     fetchCatalog();
@@ -91,6 +129,20 @@ export function App() {
     const unsub = subscribeAuth((id) => setPlayer(id));
     return unsub;
   }, [fetchCatalog]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      handleSyncPending().catch(() => {});
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [handleSyncPending]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('theme-dark', darkMode);
@@ -114,8 +166,9 @@ export function App() {
           setView(builderMatch ? 'builder' : 'sheet');
         }
       }
+      await refreshOfflineSummary();
     })();
-  }, [player]);
+  }, [player, refreshOfflineSummary]);
 
   const navigate = (nextView: ViewMode, char?: CharacterSheetData | null) => {
     if (char !== undefined) setActiveCharacter(char);
@@ -138,6 +191,7 @@ export function App() {
       await saveCharacter(updated);
       setSaving(false);
       setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      refreshOfflineSummary();
     }, 350);
   };
 
@@ -148,6 +202,7 @@ export function App() {
     await saveCharacter(activeCharacter);
     setSaving(false);
     setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    refreshOfflineSummary();
   };
 
   const handleCreateCharacter = async () => {
@@ -223,12 +278,47 @@ export function App() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setOfflineModalOpen(true)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+              !isOnline
+                ? 'border-amber-500/60 bg-amber-950/60 text-amber-300'
+                : (offlineSummary?.pendingCount ?? 0) > 0
+                  ? 'border-amber-500/50 bg-amber-950/40 text-amber-200'
+                  : offlineSummary?.compendiumCachedAt
+                    ? 'border-sky-500/40 bg-sky-950/40 hover:bg-sky-900/50 text-sky-300'
+                    : 'border-slate-600 bg-white/5 hover:bg-white/10 text-slate-300'
+            }`}
+            title={
+              !isOnline
+                ? 'Offline Mode — all edits are saved locally and will sync when back online'
+                : 'Offline Cache & Backup'
+            }
+          >
+            {!isOnline ? (
+              <>
+                <WifiOff className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Offline</span>
+              </>
+            ) : (offlineSummary?.pendingCount ?? 0) > 0 ? (
+              <>
+                <CloudOff className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{offlineSummary?.pendingCount} Pending</span>
+              </>
+            ) : (
+              <>
+                <HardDrive className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Offline Ready</span>
+              </>
+            )}
+          </button>
+
           {activeCharacter && view !== 'roster' && (
             <button
               onClick={handleManualSave}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-950/50 hover:bg-emerald-900/60 text-[11px] font-bold text-emerald-300 cursor-pointer"
-              title="Saved permanently on the server"
+              title={isOnline ? 'Saved to cloud & offline cache' : 'Saved locally offline'}
             >
               {saving ? (
                 <>
@@ -236,7 +326,8 @@ export function App() {
                 </>
               ) : (
                 <>
-                  <Check className="w-3.5 h-3.5" /> {lastSavedAt ? `Saved ${lastSavedAt}` : 'Saved'}
+                  <Check className="w-3.5 h-3.5" />{' '}
+                  {lastSavedAt ? `${isOnline ? 'Saved' : 'Local'} ${lastSavedAt}` : isOnline ? 'Saved' : 'Local'}
                 </>
               )}
             </button>
@@ -527,6 +618,16 @@ export function App() {
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={(signedInPlayer) => setPlayer(signedInPlayer)}
+      />
+
+      {/* Offline Storage & Local Backup Modal */}
+      <OfflineModal
+        open={offlineModalOpen}
+        isOnline={isOnline}
+        summary={offlineSummary}
+        onClose={() => setOfflineModalOpen(false)}
+        onRefreshCache={handleRefreshOfflineCache}
+        onSyncPending={handleSyncPending}
       />
     </div>
   );
