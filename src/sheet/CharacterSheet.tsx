@@ -13,10 +13,12 @@ import type { CompendiumCatalog } from '../types/compendium';
 import type { DiceRollRequest } from '../types/dice';
 import { computeCharacter, formatSigned } from '../engine/characterCalculator';
 import { getMaxAttunementSlots } from '../engine/rulesValidator';
-import { computeUpcastEffect, getAvailableCastSlotOptions } from '../engine/spellScaling';
+import { computeUpcastEffect, getClassSpellLimits } from '../engine/spellScaling';
 import { exportToMistWalkerJson } from '../engine/characterFactory';
 import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
+import { ManageSpellsDrawer } from './ManageSpellsDrawer';
+import { SpellDetailDrawer } from './SpellDetailDrawer';
 import { RestModal } from './RestModal';
 import { PortraitUploader } from '../components/PortraitUploader';
 import {
@@ -92,7 +94,10 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   const [itemSearch, setItemSearch] = useState('');
   const [showAddSpell, setShowAddSpell] = useState(false);
   const [spellSearch, setSpellSearch] = useState('');
-  const [selectedCastLevels, setSelectedCastLevels] = useState<Record<string, number>>({});
+  const [spellLevelFilter, setSpellLevelFilter] = useState<'all' | number>('all');
+  const [spellConcOnly, setSpellConcOnly] = useState(false);
+  const [spellRitualOnly, setSpellRitualOnly] = useState(false);
+  const [activeSpellDrawer, setActiveSpellDrawer] = useState<CharacterSheetData['spells'][number] | null>(null);
   const [showAddResource, setShowAddResource] = useState(false);
   const [newResName, setNewResName] = useState('');
   const [newResMax, setNewResMax] = useState(1);
@@ -1322,312 +1327,340 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
               </div>
             )}
 
-            {/* TAB 2: SPELLS */}
-            {activeTab === 'spells' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3 text-xs">
-                    <div className="px-3 py-1.5 rounded-lg border text-center" style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}>
-                      <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Spell Attack</div>
-                      <button
-                        onClick={() =>
-                          onRoll({
-                            label: 'Spell Attack Roll',
-                            formula: `1d20${formatSigned(computed.spellcasting.spellAttackBonus)}`,
-                            rollType: 'attack',
-                            characterName: character.name
-                          })
-                        }
-                        className="font-extrabold text-sm text-[var(--ddb-red)] hover:underline cursor-pointer"
-                      >
+            {/* TAB 2: SPELLS (Exact D&D Beyond Layout — Screenshot 1) */}
+            {activeTab === 'spells' && (() => {
+              const spellLimits = getClassSpellLimits(character, computed);
+              const primaryMod = computed.spellcasting.primaryAbility
+                ? computed.abilities[computed.spellcasting.primaryAbility].modifier
+                : 0;
+              const presentLevels = Array.from(
+                new Set([
+                  ...(character.spells.some((s) => s.level === 0) ? [0] : []),
+                  ...Object.keys(computed.spellcasting.spellSlots).map(Number),
+                  ...character.spells.filter((s) => s.level > 0).map((s) => s.level)
+                ])
+              ).sort((a, b) => a - b);
+
+              const q = spellSearch.trim().toLowerCase();
+              const visibleSpells = character.spells.filter((sp) => {
+                if (spellLevelFilter !== 'all' && sp.level !== spellLevelFilter) return false;
+                if (spellConcOnly && !sp.concentration) return false;
+                if (spellRitualOnly && !sp.ritual) return false;
+                if (
+                  q &&
+                  !sp.name.toLowerCase().includes(q) &&
+                  !sp.castingTime.toLowerCase().includes(q) &&
+                  !(sp.damageType || '').toLowerCase().includes(q) &&
+                  !sp.school.toLowerCase().includes(q)
+                ) {
+                  return false;
+                }
+                return true;
+              });
+
+              const ord = (l: number) =>
+                l === 0 ? 'CANTRIP' : l === 1 ? '1ST' : l === 2 ? '2ND' : l === 3 ? '3RD' : `${l}TH`;
+
+              return (
+                <div className="space-y-4">
+                  {/* Centered 3-Stat Spellcasting Header (MODIFIER | SPELL ATTACK | SAVE DC) */}
+                  <div className="flex items-center justify-center gap-6 sm:gap-10 py-1 text-center">
+                    <div>
+                      <div className="text-base font-extrabold text-white">{formatSigned(primaryMod)}</div>
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Modifier</div>
+                    </div>
+                    <button
+                      onClick={() =>
+                        onRoll({
+                          label: 'Spell Attack Roll',
+                          formula: `1d20${formatSigned(computed.spellcasting.spellAttackBonus)}`,
+                          rollType: 'attack',
+                          characterName: character.name
+                        })
+                      }
+                      className="cursor-pointer group"
+                    >
+                      <div className="text-base font-extrabold text-white group-hover:text-amber-300">
                         {formatSigned(computed.spellcasting.spellAttackBonus)}
-                      </button>
-                    </div>
-                    <div className="px-3 py-1.5 rounded-lg border text-center" style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}>
-                      <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Save DC</div>
-                      <div className="font-extrabold text-sm">{computed.spellcasting.spellSaveDc}</div>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setShowAddSpell((v) => !v)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--ddb-red)] text-white text-xs font-bold uppercase cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> {showAddSpell ? 'Done' : 'Manage / Add Spells'}
-                  </button>
-                </div>
-
-                {/* Spell Slot Trackers */}
-                {(Object.keys(computed.spellcasting.spellSlots).length > 0 || computed.spellcasting.pactSlots > 0) && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {Object.entries(computed.spellcasting.spellSlots).map(([lvlStr, max]) => {
-                      const lvl = parseInt(lvlStr, 10);
-                      const used = character.spellSlotsUsed?.[lvl] || 0;
-                      return (
-                        <div
-                          key={lvl}
-                          className="p-2 rounded-lg border flex items-center justify-between text-xs"
-                          style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                        >
-                          <span className="font-bold">Lvl {lvl}</span>
-                          <div className="flex gap-1">
-                            {Array.from({ length: max }, (_, idx) => {
-                              const expended = idx < used;
-                              return (
-                                <button
-                                  key={idx}
-                                  onClick={() =>
-                                    onChange({
-                                      ...character,
-                                      spellSlotsUsed: {
-                                        ...character.spellSlotsUsed,
-                                        [lvl]: expended ? idx : idx + 1
-                                      }
-                                    })
-                                  }
-                                  className={`w-4 h-4 rounded border cursor-pointer ${
-                                    expended ? 'bg-[var(--ddb-red)] border-[var(--ddb-red)]' : 'border-[var(--ddb-border-strong)]'
-                                  }`}
-                                  title={expended ? 'Expended (click to restore)' : 'Available (click to expend)'}
-                                />
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {computed.spellcasting.pactSlots > 0 && (
-                      <div
-                        className="p-2 rounded-lg border flex items-center justify-between text-xs"
-                        style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-gold)' }}
-                      >
-                        <span className="font-bold text-purple-500">Pact (L{computed.spellcasting.pactSlotLevel})</span>
-                        <div className="flex gap-1">
-                          {Array.from({ length: computed.spellcasting.pactSlots }, (_, idx) => {
-                            const expended = idx < character.pactSlotsUsed;
-                            return (
-                              <button
-                                key={idx}
-                                onClick={() =>
-                                  onChange({
-                                    ...character,
-                                    pactSlotsUsed: expended ? idx : idx + 1
-                                  })
-                                }
-                                className={`w-4 h-4 rounded border cursor-pointer ${
-                                  expended ? 'bg-purple-600 border-purple-600' : 'border-purple-400'
-                                }`}
-                              />
-                            );
-                          })}
-                        </div>
                       </div>
-                    )}
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Spell Attack</div>
+                    </button>
+                    <div>
+                      <div className="text-base font-extrabold text-white">{computed.spellcasting.spellSaveDc}</div>
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Save DC</div>
+                    </div>
                   </div>
-                )}
 
-                {/* Add Spells Browser */}
-                {showAddSpell && (
-                  <div
-                    className="p-3 rounded-xl border space-y-2"
-                    style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                  >
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--ddb-text-muted)]" />
+                  {/* Search Bar + MANAGE SPELLS Button */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[200px]">
+                      <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
                       <input
                         value={spellSearch}
                         onChange={(e) => setSpellSearch(e.target.value)}
-                        placeholder={`Search ${catalog.spells.length} synced spells...`}
-                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border bg-transparent text-xs"
-                        style={{ borderColor: 'var(--ddb-border)' }}
+                        placeholder="Search Spell Names, Casting Times, Damage Types..."
+                        className="w-full pl-9 pr-3 py-2 rounded border border-slate-600 bg-[#0d1218] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
                       />
                     </div>
-                    <div className="max-h-52 overflow-y-auto space-y-1">
-                      {catalog.spells
-                        .filter((s) => !spellSearch.trim() || s.name.toLowerCase().includes(spellSearch.toLowerCase()))
-                        .slice(0, 30)
-                        .map((sp) => {
-                          const already = character.spells.some((x) => x.name === sp.name);
+                    <button
+                      onClick={() => setShowAddSpell(true)}
+                      className="px-3.5 py-2 rounded border border-slate-500 hover:border-amber-400 bg-[#182028] text-white text-[11px] font-extrabold uppercase tracking-wider cursor-pointer shrink-0"
+                    >
+                      Manage Spells ({spellLimits.preparedCount}/{spellLimits.maxPrepared})
+                    </button>
+                  </div>
+
+                  {/* Level Filter Pills + Concentration & Ritual Toggles */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      onClick={() => setSpellLevelFilter('all')}
+                      className={`px-2.5 py-1 rounded text-[10px] font-extrabold uppercase cursor-pointer transition ${
+                        spellLevelFilter === 'all'
+                          ? 'bg-[#bfa054] text-[#11161d]'
+                          : 'bg-[#1a222c] text-slate-300 border border-slate-700 hover:border-amber-400'
+                      }`}
+                    >
+                      All
+                    </button>
+                    {presentLevels.map((lvl) => (
+                      <button
+                        key={lvl}
+                        onClick={() => setSpellLevelFilter(lvl)}
+                        className={`px-2.5 py-1 rounded text-[10px] font-extrabold uppercase cursor-pointer transition ${
+                          spellLevelFilter === lvl
+                            ? 'bg-[#bfa054] text-[#11161d]'
+                            : 'bg-[#1a222c] text-slate-300 border border-slate-700 hover:border-amber-400'
+                        }`}
+                      >
+                        {ord(lvl)}
+                      </button>
+                    ))}
+                    <button
+                      onClick={() => setSpellConcOnly((v) => !v)}
+                      title="Filter Concentration Spells"
+                      className={`px-2 py-1 rounded text-[10px] font-extrabold border cursor-pointer ${
+                        spellConcOnly
+                          ? 'bg-sky-600 border-sky-400 text-white'
+                          : 'bg-[#1a222c] border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      C
+                    </button>
+                    <button
+                      onClick={() => setSpellRitualOnly((v) => !v)}
+                      title="Filter Ritual Spells"
+                      className={`px-2 py-1 rounded text-[10px] font-extrabold border cursor-pointer ${
+                        spellRitualOnly
+                          ? 'bg-sky-600 border-sky-400 text-white'
+                          : 'bg-[#1a222c] border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      R
+                    </button>
+                  </div>
+
+                  {/* Pact Magic Slot Bar (if Warlock) */}
+                  {computed.spellcasting.pactSlots > 0 && (
+                    <div className="px-3 py-2 rounded-lg border border-purple-500/40 bg-purple-950/30 flex items-center justify-between text-xs">
+                      <span className="font-bold text-purple-300">
+                        PACT MAGIC (Level {computed.spellcasting.pactSlotLevel} • Short Rest)
+                      </span>
+                      <div className="flex gap-1.5">
+                        {Array.from({ length: computed.spellcasting.pactSlots }, (_, idx) => {
+                          const expended = idx < character.pactSlotsUsed;
                           return (
-                            <div
-                              key={sp.id}
-                              className="flex items-center justify-between p-2 rounded border text-xs"
-                              style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
-                            >
-                              <div>
-                                <div className="font-bold">
-                                  {sp.name}{' '}
-                                  <span className="text-[10px] font-normal text-[var(--ddb-text-muted)]">
-                                    ({sp.level === 0 ? 'Cantrip' : `Lvl ${sp.level}`} {sp.school})
-                                  </span>
-                                </div>
-                                <div className="text-[10px] text-[var(--ddb-text-muted)]">
-                                  {sp.castingTime} • {sp.range} {sp.concentration ? '• Conc.' : ''}
-                                </div>
-                              </div>
-                              <button
-                                disabled={already}
-                                onClick={() =>
-                                  onChange({
-                                    ...character,
-                                    spells: [
-                                      ...character.spells,
-                                      {
-                                        id: uuidv4(),
-                                        compendiumId: sp.id,
-                                        name: sp.name,
-                                        level: sp.level,
-                                        school: sp.school,
-                                        castingTime: sp.castingTime,
-                                        range: sp.range,
-                                        components: sp.components,
-                                        duration: sp.duration,
-                                        concentration: sp.concentration,
-                                        ritual: sp.ritual,
-                                        description: sp.description,
-                                        higherLevels: sp.higherLevels,
-                                        damageDice: sp.damageDice,
-                                        damageType: sp.damageType,
-                                        saveAbility: sp.saveAbility,
-                                        isAttack: sp.isAttack,
-                                        prepared: true
-                                      }
-                                    ]
-                                  })
-                                }
-                                className="px-2.5 py-1 rounded bg-[var(--ddb-red)] text-white text-[10px] font-bold uppercase disabled:opacity-40 cursor-pointer"
-                              >
-                                {already ? 'Added' : '+ Learn'}
-                              </button>
-                            </div>
+                            <button
+                              key={idx}
+                              onClick={() =>
+                                onChange({
+                                  ...character,
+                                  pactSlotsUsed: expended ? idx : idx + 1
+                                })
+                              }
+                              className={`w-4 h-4 rounded-xs border cursor-pointer ${
+                                expended ? 'bg-purple-500 border-purple-400' : 'border-purple-400 bg-[#0d1218]'
+                              }`}
+                            />
                           );
                         })}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Spellbook List */}
-                {character.spells.length === 0 ? (
-                  <p className="text-xs text-[var(--ddb-text-muted)] py-4 text-center">
-                    No spells added yet. Click <strong>Manage / Add Spells</strong> to browse the catalog.
-                  </p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {[...character.spells]
-                      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-                      .map((sp) => {
-                        const slotOptions = getAvailableCastSlotOptions(
-                          sp.level,
-                          computed.spellcasting,
-                          character.spellSlotsUsed || {},
-                          character.pactSlotsUsed || 0
-                        );
-                        const chosenLevel = selectedCastLevels[sp.id] ?? sp.level;
-                        const upcast = computeUpcastEffect(sp, chosenLevel);
-                        const canChooseSlot = sp.level > 0 && slotOptions.length > 1;
-                        return (
-                          <div
-                            key={sp.id}
-                            className="p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs"
-                            style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                  onClick={() =>
-                                    setDrawer({
-                                      title: sp.name,
-                                      subtitle: `${sp.level === 0 ? 'Cantrip' : `Level ${sp.level}`} ${sp.school} • ${sp.castingTime} • ${sp.range}`,
-                                      tags: [
-                                        sp.components,
-                                        sp.duration,
-                                        ...(sp.concentration ? ['Concentration'] : []),
-                                        ...(sp.ritual ? ['Ritual'] : []),
-                                        ...(upcast.hasScaling ? ['Upcasts'] : [])
-                                      ],
-                                      description: sp.description,
-                                      higherLevelsNote: upcast.ruleSummary || sp.higherLevels,
-                                      actions:
-                                        sp.level === 0
-                                          ? [{ label: 'Cast Cantrip', onClick: () => { castSpell(sp, 0); setDrawer(null); } }]
-                                          : slotOptions.map((opt) => {
-                                              const eff = computeUpcastEffect(sp, opt.level);
-                                              return {
-                                                label: `Cast Lvl ${opt.level}${opt.isPact ? ' (Pact)' : ''}`,
-                                                sublabel: eff.scaledDice
-                                                  ? `${eff.scaledDice} • ${opt.remaining} left`
-                                                  : `${opt.remaining} left`,
-                                                disabled: opt.remaining <= 0,
-                                                onClick: () => { castSpell(sp, opt.level); setDrawer(null); }
-                                              };
-                                            })
-                                    })
-                                  }
-                                  className="font-bold hover:text-sky-400 cursor-pointer text-left"
-                                >
-                                  {sp.name}
-                                </button>
-                                {upcast.hasScaling && (
-                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                                    Upcasts
-                                  </span>
-                                )}
+                  {/* Grouped Spell Level Sections (Exact D&D Beyond Table) */}
+                  {presentLevels
+                    .filter((lvl) => spellLevelFilter === 'all' || spellLevelFilter === lvl)
+                    .map((lvl) => {
+                      const spellsAtLevel = visibleSpells
+                        .filter((s) => s.level === lvl)
+                        .sort((a, b) => a.name.localeCompare(b.name));
+                      const maxSlots = lvl > 0 ? computed.spellcasting.spellSlots[lvl] || 0 : 0;
+                      const usedSlots = lvl > 0 ? character.spellSlotsUsed?.[lvl] || 0 : 0;
+                      if (spellsAtLevel.length === 0 && maxSlots === 0) return null;
+
+                      return (
+                        <div key={lvl} className="space-y-1.5">
+                          {/* Level Header + Inline SLOTS Checkboxes */}
+                          <div className="flex items-center justify-between border-b border-slate-700 pb-1.5">
+                            <span className="text-xs font-extrabold uppercase tracking-wider text-[#d4b464]">
+                              {lvl === 0 ? 'CANTRIPS' : `${ord(lvl)} LEVEL`}
+                            </span>
+                            {maxSlots > 0 && (
+                              <div className="flex items-center gap-1.5">
+                                {Array.from({ length: maxSlots }, (_, idx) => {
+                                  const expended = idx < usedSlots;
+                                  return (
+                                    <button
+                                      key={idx}
+                                      onClick={() =>
+                                        onChange({
+                                          ...character,
+                                          spellSlotsUsed: {
+                                            ...character.spellSlotsUsed,
+                                            [lvl]: expended ? idx : idx + 1
+                                          }
+                                        })
+                                      }
+                                      className={`w-4 h-4 rounded-xs border cursor-pointer ${
+                                        expended
+                                          ? 'bg-[#bfa054] border-[#d6b96d]'
+                                          : 'border-slate-500 bg-[#0d1218] hover:border-amber-400'
+                                      }`}
+                                      title={expended ? 'Expended (click to restore)' : 'Available (click to expend)'}
+                                    />
+                                  );
+                                })}
+                                <span className="text-[10px] font-bold uppercase text-slate-400 ml-1">SLOTS</span>
                               </div>
-                              <div className="text-[10px] text-[var(--ddb-text-muted)]">
-                                {sp.level === 0 ? 'Cantrip' : `Lvl ${sp.level}`} • {sp.castingTime} • {sp.range}
-                                {sp.concentration && ' • Conc.'}
-                                {sp.ritual && ' • Ritual'}
-                                {upcast.bonusSummary && (
-                                  <span className="text-sky-300 font-semibold"> • {upcast.bonusSummary}</span>
-                                )}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {canChooseSlot && (
-                                <select
-                                  value={chosenLevel}
-                                  onChange={(e) =>
-                                    setSelectedCastLevels((prev) => ({
-                                      ...prev,
-                                      [sp.id]: parseInt(e.target.value, 10)
-                                    }))
-                                  }
-                                  title="Choose spell slot level to cast at"
-                                  className="px-1.5 py-1 rounded border text-[11px] font-bold bg-[#0e1319] text-slate-100 border-slate-600 cursor-pointer"
-                                >
-                                  {slotOptions.map((opt) => (
-                                    <option key={opt.level} value={opt.level} disabled={opt.remaining <= 0}>
-                                      Lvl {opt.level}{opt.isPact ? 'P' : ''} ({opt.remaining})
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                              <button
-                                onClick={() => castSpell(sp, chosenLevel)}
-                                className="px-2.5 py-1 rounded bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white text-[10px] font-bold uppercase cursor-pointer whitespace-nowrap"
-                              >
-                                {upcast.scaledDice && upcast.extraLevels > 0
-                                  ? `Cast (${upcast.scaledDice})`
-                                  : 'Cast'}
-                              </button>
-                              <button
-                                onClick={() =>
-                                  onChange({
-                                    ...character,
-                                    spells: character.spells.filter((x) => x.id !== sp.id)
-                                  })
-                                }
-                                className="text-[var(--ddb-text-muted)] hover:text-red-500 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                            )}
                           </div>
-                        );
-                      })}
-                  </div>
-                )}
-              </div>
-            )}
+
+                          {spellsAtLevel.length === 0 ? (
+                            <div className="text-[11px] text-slate-500 py-1 italic">
+                              No {ord(lvl).toLowerCase()} level spells prepared.
+                            </div>
+                          ) : (
+                            <div className="divide-y divide-slate-800/80">
+                              {/* Column Header Row (sm+) */}
+                              <div className="hidden sm:grid grid-cols-12 gap-2 py-1 text-[9px] font-bold uppercase text-slate-400">
+                                <div className="col-span-5 pl-12">Name</div>
+                                <div className="col-span-1 text-center">Time</div>
+                                <div className="col-span-2">Range</div>
+                                <div className="col-span-1 text-center">Hit/DC</div>
+                                <div className="col-span-3">Effect / Notes</div>
+                              </div>
+
+                              {spellsAtLevel.map((sp) => {
+                                const up = computeUpcastEffect(sp, sp.level);
+                                const shortTime = sp.castingTime
+                                  .replace('1 Bonus Action', '1BA')
+                                  .replace('1 Action', '1A')
+                                  .replace('1 Reaction', '1R');
+
+                                return (
+                                  <div
+                                    key={sp.id}
+                                    className="py-2 grid grid-cols-12 items-center gap-2 text-xs hover:bg-white/[0.03] rounded px-1"
+                                  >
+                                    {/* CAST button + Spell Name */}
+                                    <div className="col-span-8 sm:col-span-5 flex items-center gap-2 min-w-0">
+                                      <button
+                                        onClick={() => castSpell(sp, sp.level)}
+                                        className="px-2 py-1 rounded bg-[#bfa054] hover:bg-[#d2b363] text-[#11161d] text-[10px] font-extrabold uppercase tracking-wider shrink-0 cursor-pointer"
+                                      >
+                                        Cast
+                                      </button>
+                                      <button
+                                        onClick={() => setActiveSpellDrawer(sp)}
+                                        className="min-w-0 text-left cursor-pointer group"
+                                      >
+                                        <div className="flex items-center gap-1">
+                                          <span className="font-bold italic text-slate-100 group-hover:text-amber-300 truncate">
+                                            {sp.name}
+                                          </span>
+                                          {sp.concentration && (
+                                            <span className="text-[9px] font-extrabold px-1 rounded bg-slate-700 text-slate-200 shrink-0">C</span>
+                                          )}
+                                          {sp.ritual && (
+                                            <span className="text-[9px] font-extrabold px-1 rounded bg-slate-700 text-slate-200 shrink-0">R</span>
+                                          )}
+                                        </div>
+                                        <div className="text-[10px] text-slate-400 truncate">
+                                          {sp.alwaysPrepared ? 'Always Prepared' : sp.sourceClass || spellLimits.primaryClassName}
+                                          {up.hasScaling && ' • Upcasts'}
+                                        </div>
+                                      </button>
+                                    </div>
+
+                                    {/* Time */}
+                                    <div className="hidden sm:block sm:col-span-1 text-center text-[11px] font-semibold text-slate-300">
+                                      {shortTime}
+                                    </div>
+
+                                    {/* Range */}
+                                    <div className="hidden sm:block sm:col-span-2 text-[11px] text-slate-300 truncate">
+                                      {sp.range}
+                                    </div>
+
+                                    {/* Hit / DC */}
+                                    <div className="hidden sm:block sm:col-span-1 text-center text-[11px] font-bold text-slate-200">
+                                      {sp.isAttack ? (
+                                        <button
+                                          onClick={() => castSpell(sp, sp.level)}
+                                          className="ddb-roll-pill px-1.5 py-0.5 text-[10px]"
+                                        >
+                                          {formatSigned(computed.spellcasting.spellAttackBonus)}
+                                        </button>
+                                      ) : sp.saveAbility ? (
+                                        <span>{sp.saveAbility.toUpperCase()} {computed.spellcasting.spellSaveDc}</span>
+                                      ) : (
+                                        <span className="text-slate-500">--</span>
+                                      )}
+                                    </div>
+
+                                    {/* Effect Dice Pill + Upcast Drawer Trigger */}
+                                    <div className="col-span-4 sm:col-span-3 flex items-center justify-end sm:justify-start gap-1.5">
+                                      {sp.damageDice ? (
+                                        <button
+                                          onClick={() =>
+                                            onRoll({
+                                              label: `${sp.name} (${sp.damageType || 'Effect'})`,
+                                              formula: sp.damageDice!,
+                                              rollType: 'damage',
+                                              damageType: sp.damageType,
+                                              characterName: character.name
+                                            })
+                                          }
+                                          className="ddb-roll-pill px-2 py-0.5 text-[11px] border-amber-500/60 text-amber-200"
+                                        >
+                                          {sp.damageDice}
+                                        </button>
+                                      ) : (
+                                        <span className="text-[11px] text-slate-400 truncate hidden sm:inline">
+                                          {sp.school}
+                                        </span>
+                                      )}
+                                      {up.hasScaling && (
+                                        <button
+                                          onClick={() => setActiveSpellDrawer(sp)}
+                                          className="px-1.5 py-0.5 rounded border border-sky-500/40 bg-sky-950/50 text-sky-300 text-[9px] font-bold uppercase cursor-pointer"
+                                          title="Cast at Higher Level"
+                                        >
+                                          Upcast
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              );
+            })()}
 
             {/* TAB 3: INVENTORY / EQUIPMENT */}
             {activeTab === 'inventory' && (
@@ -2302,6 +2335,35 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
 
       {/* Slide-out Detail Drawer */}
       <DetailDrawer drawer={drawer} onClose={() => setDrawer(null)} />
+
+      {/* D&D Beyond Style Manage Spells Drawer (PHB Class Limits Enforced) */}
+      <ManageSpellsDrawer
+        open={showAddSpell}
+        character={character}
+        computed={computed}
+        catalog={catalog}
+        onChange={onChange}
+        onClose={() => setShowAddSpell(false)}
+      />
+
+      {/* D&D Beyond Style Spell Detail & Upcast Stepper Drawer */}
+      <SpellDetailDrawer
+        spell={activeSpellDrawer}
+        spellcasting={computed.spellcasting}
+        spellSlotsUsed={character.spellSlotsUsed || {}}
+        pactSlotsUsed={character.pactSlotsUsed || 0}
+        onCast={(sp, lvl) => castSpell(sp, lvl)}
+        onRollDamage={(sp, lvl, formula) =>
+          onRoll({
+            label: `${sp.name}${lvl > sp.level ? ` (Upcast Lvl ${lvl})` : ''}`,
+            formula,
+            rollType: 'damage',
+            damageType: sp.damageType || 'Effect',
+            characterName: character.name
+          })
+        }
+        onClose={() => setActiveSpellDrawer(null)}
+      />
 
       {/* Short / Long Rest Modal */}
       <RestModal

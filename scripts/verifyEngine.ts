@@ -11,7 +11,7 @@ import {
   getMaxAttunementSlots,
   getMaxLevelForClass
 } from '../src/engine/rulesValidator';
-import { computeUpcastEffect } from '../src/engine/spellScaling';
+import { computeUpcastEffect, getClassSpellLimits } from '../src/engine/spellScaling';
 
 // 1. Default Fighter Lvl 1 check
 const f = createBlankCharacter('u1', 'Tester');
@@ -126,5 +126,17 @@ const hp = computeUpcastEffect(
   4
 );
 assert.equal(hp.bonusSummary, 'Targets 3 humanoids');
+
+// 7. PHB Class Spell Preparation Limits (Druid 8 w/ WIS 20 -> 13 prepared, 3 cantrips, max lvl 4)
+const druid8 = createBlankCharacter('u1', 'Tester');
+druid8.baseAbilities = { str: 10, dex: 12, con: 14, int: 10, wis: 20, cha: 8 };
+druid8.backgroundAbilityBonuses = {};
+druid8.classes = [
+  { id: 'd8', classId: 'srd-2024-druid', className: 'Druid', edition: '2014', level: 8, hitDie: 8, isStartingClass: true, spellcastingAbility: 'wis', casterProgression: 'full', chosenSkills: [], chosenExpertise: [], hpPerLevel: {}, asiChoices: {} }
+];
+const druidLimits = getClassSpellLimits(druid8, computeCharacter(druid8));
+assert.equal(druidLimits.maxPrepared, 13);
+assert.equal(druidLimits.maxCantrips, 3);
+assert.equal(druidLimits.maxSpellLevel, 4);
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');

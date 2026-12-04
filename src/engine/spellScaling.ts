@@ -1,5 +1,5 @@
-import type { CharacterSpell } from '../types/character';
-import type { ComputedSpellcasting } from './characterCalculator';
+import type { CharacterSheetData, CharacterSpell } from '../types/character';
+import type { ComputedCharacter, ComputedSpellcasting } from './characterCalculator';
 
 export interface SpellUpcastRule {
   dicePerLevel?: { count: number; sides: number; flat?: number };
@@ -283,3 +283,98 @@ export function getAvailableCastSlotOptions(
 
   return options;
 }
+
+export interface ClassSpellLimits {
+  primaryClassName: string;
+  maxSpellLevel: number;
+  maxCantrips: number;
+  maxPrepared: number;
+  preparedCount: number;
+  cantripCount: number;
+  alwaysPreparedCount: number;
+  limitLabel: string;
+  formulaNote: string;
+}
+
+// Official PHB Cantrips Known by Class & Level (index 1..20)
+const CANTRIPS_BY_CLASS: Record<string, number[]> = {
+  druid: [0, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+  cleric: [0, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+  wizard: [0, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+  bard: [0, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+  sorcerer: [0, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+  warlock: [0, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+  artificer: [0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4]
+};
+
+// Official PHB Spells Known / Prepared tables for non-formula casters (index 1..20)
+const KNOWN_SPELLS_TABLE: Record<string, number[]> = {
+  bard: [0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 19, 19, 20, 22, 22, 22],
+  ranger: [0, 2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15],
+  sorcerer: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15, 15],
+  warlock: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15]
+};
+
+export function getClassSpellLimits(
+  char: CharacterSheetData,
+  computed: ComputedCharacter
+): ClassSpellLimits {
+  const casterClasses = char.classes.filter((c) => c.spellcastingAbility || c.casterProgression !== 'none');
+  const primary = casterClasses[0] || char.classes[0];
+  const primaryClassName = primary?.className || 'Spellcaster';
+
+  let maxCantrips = 0;
+  let maxPrepared = 0;
+  const formulaParts: string[] = [];
+
+  for (const cls of casterClasses) {
+    const key = cls.className.toLowerCase();
+    const lvl = Math.min(20, Math.max(1, cls.level));
+    const abKey = cls.spellcastingAbility || 'wis';
+    const mod = computed.abilities[abKey]?.modifier ?? 0;
+
+    if (CANTRIPS_BY_CLASS[key]) {
+      maxCantrips += CANTRIPS_BY_CLASS[key][lvl] || 0;
+    }
+
+    if (key.includes('druid') || key.includes('cleric') || key.includes('wizard')) {
+      const cap = Math.max(1, lvl + mod);
+      maxPrepared += cap;
+      formulaParts.push(`${cls.className} ${lvl} + ${abKey.toUpperCase()} (${mod >= 0 ? `+${mod}` : mod}) = ${cap}`);
+    } else if (key.includes('paladin') || key.includes('artificer')) {
+      const cap = Math.max(1, Math.floor(lvl / 2) + mod);
+      maxPrepared += cap;
+      formulaParts.push(`½ ${cls.className} (${Math.floor(lvl / 2)}) + ${abKey.toUpperCase()} (${mod >= 0 ? `+${mod}` : mod}) = ${cap}`);
+    } else if (KNOWN_SPELLS_TABLE[key]) {
+      const cap = KNOWN_SPELLS_TABLE[key][lvl] || 2;
+      maxPrepared += cap;
+      formulaParts.push(`${cls.className} Lvl ${lvl}: ${cap}`);
+    } else {
+      const cap = Math.max(1, lvl + mod);
+      maxPrepared += cap;
+    }
+  }
+
+  const slotLevels = Object.keys(computed.spellcasting.spellSlots).map(Number);
+  const maxSlot = slotLevels.length ? Math.max(...slotLevels) : 0;
+  const maxSpellLevel = Math.max(maxSlot, computed.spellcasting.pactSlotLevel || 0);
+
+  const cantripCount = char.spells.filter((s) => s.level === 0).length;
+  const alwaysPreparedCount = char.spells.filter((s) => s.level > 0 && s.alwaysPrepared).length;
+  const preparedCount = char.spells.filter((s) => s.level > 0 && s.prepared && !s.alwaysPrepared).length;
+
+  return {
+    primaryClassName,
+    maxSpellLevel,
+    maxCantrips,
+    maxPrepared: Math.max(1, maxPrepared),
+    preparedCount,
+    cantripCount,
+    alwaysPreparedCount,
+    limitLabel: ['bard', 'sorcerer', 'warlock'].includes(primaryClassName.toLowerCase())
+      ? 'Known Spells'
+      : 'Prepared Spells',
+    formulaNote: formulaParts.join(' • ') || `Level ${computed.totalLevel}`
+  };
+}
+
