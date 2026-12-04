@@ -22,7 +22,9 @@ import { SpellDetailDrawer } from './SpellDetailDrawer';
 import { BestiaryPickerModal } from './BestiaryPickerModal';
 import { SheetInspectorDrawer, type InspectorTarget } from './SheetInspectorDrawer';
 import { LevelUpModal } from './LevelUpModal';
+import { RollContextMenu, type RollContextMenuState } from '../components/RollContextMenu';
 import { applyWildShapeDamage, getConcentrationSaveDc, getConditionRollFlags } from '../engine/combatAutomation';
+import { getWeaponMasteryForName, isCombatBuffActive, STANDARD_COMBAT_BUFFS } from '../engine/combatBuffs';
 import { syncCharacterToMistWalker } from '../services/mistwalkerBridge';
 import { RestModal } from './RestModal';
 import { PortraitUploader } from '../components/PortraitUploader';
@@ -89,7 +91,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const [actionFilter, setActionFilter] = useState<'all' | 'attack' | 'limited'>('all');
+  const [actionFilter, setActionFilter] = useState<'all' | 'attack' | 'bonus' | 'reaction' | 'limited'>('all');
   const [restMode, setRestMode] = useState<'short' | 'long' | null>(null);
   const [drawer, setDrawer] = useState<DrawerPayload | null>(null);
   const [hpDelta, setHpDelta] = useState('');
@@ -130,6 +132,15 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   const [mwSyncMsg, setMwSyncMsg] = useState<string | null>(null);
   const [levelUpOpen, setLevelUpOpen] = useState(false);
   const [copiedDmLink, setCopiedDmLink] = useState(false);
+  const [rollMenu, setRollMenu] = useState<RollContextMenuState | null>(null);
+  const openRollMenu = (e: React.MouseEvent, request: DiceRollRequest, onCustomize?: () => void) => {
+    e.preventDefault();
+    setRollMenu({ x: e.clientX, y: e.clientY, request, onCustomize });
+  };
+  const activeBuffCount = useMemo(
+    () => STANDARD_COMBAT_BUFFS.filter((b) => isCombatBuffActive(character, b.id)).length,
+    [character]
+  );
   const [newExtraName, setNewExtraName] = useState('');
   const [newExtraCat, setNewExtraCat] = useState<'familiar' | 'wildshape' | 'mount' | 'companion' | 'sidekick'>('familiar');
   const [showAddMod, setShowAddMod] = useState(false);
@@ -677,6 +688,20 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           )}
         </button>
 
+        <button
+          onClick={() => setInspectorTarget({ kind: 'buffs' })}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition ${
+            activeBuffCount > 0
+              ? 'border-emerald-500/70 bg-emerald-950/60 text-emerald-200'
+              : 'border-slate-700 hover:border-emerald-400 bg-[#141a22]/90 text-slate-200'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+          <span className="font-bold uppercase tracking-wider text-[11px]">
+            Buffs{activeBuffCount > 0 ? ` (${activeBuffCount} ON)` : ''}
+          </span>
+        </button>
+
         {conditionFlags.attackRoll && (
           <span
             className={`px-2 py-1 rounded text-[10px] font-extrabold uppercase border ${
@@ -1059,17 +1084,9 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                     className="flex items-center justify-between pl-2 pr-1 py-1 rounded-full border border-slate-600 bg-[#10161d] text-xs"
                   >
                     <button
-                      onClick={() =>
-                        onChange({
-                          ...character,
-                          saveOverrides: {
-                            ...character.saveOverrides,
-                            [ab.key]: { ...character.saveOverrides[ab.key], proficient: !sv.proficient }
-                          }
-                        })
-                      }
-                      className="flex items-center gap-1.5 cursor-pointer"
-                      title="Toggle Save Proficiency"
+                      onClick={() => setInspectorTarget({ kind: 'save', abilityKey: ab.key })}
+                      className="flex items-center gap-1.5 cursor-pointer hover:text-sky-300"
+                      title="Inspect / Customize Save"
                     >
                       <span
                         className={`w-2.5 h-2.5 rounded-full border ${
@@ -1087,7 +1104,20 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                           characterName: character.name
                         })
                       }
+                      onContextMenu={(e) =>
+                        openRollMenu(
+                          e,
+                          {
+                            label: `${ab.label} Saving Throw`,
+                            formula: `1d20${formatSigned(sv.total)}`,
+                            rollType: 'save',
+                            characterName: character.name
+                          },
+                          () => setInspectorTarget({ kind: 'save', abilityKey: ab.key })
+                        )
+                      }
                       className="ddb-roll-pill rounded-full px-2.5 py-0.5 text-xs"
+                      title="Left-click: Roll • Right-click: Adv / Disadv"
                     >
                       {formatSigned(sv.total)}
                     </button>
@@ -1190,15 +1220,9 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                     {sk.ability}
                   </span>
                   <button
-                    onClick={() =>
-                      setDrawer({
-                        title: sk.label,
-                        subtitle: `${sk.ability.toUpperCase()} • Proficiency: ${c.proficiency}`,
-                        breakdown: c.breakdown,
-                        totalValue: formatSigned(c.total)
-                      })
-                    }
+                    onClick={() => setInspectorTarget({ kind: 'skill', skillKey: sk.key })}
                     className="truncate font-medium text-slate-100 hover:text-sky-300 cursor-pointer text-left"
+                    title="Inspect / Customize Skill"
                   >
                     {sk.label}
                   </button>
@@ -1212,7 +1236,20 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                       characterName: character.name
                     })
                   }
+                  onContextMenu={(e) =>
+                    openRollMenu(
+                      e,
+                      {
+                        label: `${sk.label} (${sk.ability.toUpperCase()})`,
+                        formula: `1d20${formatSigned(c.total)}`,
+                        rollType: 'check',
+                        characterName: character.name
+                      },
+                      () => setInspectorTarget({ kind: 'skill', skillKey: sk.key })
+                    )
+                  }
                   className="ddb-roll-pill px-2.5 py-0.5 text-xs min-w-[42px] shrink-0"
+                  title="Left-click: Roll • Right-click: Adv / Disadv"
                 >
                   {formatSigned(c.total)}
                 </button>
@@ -1374,10 +1411,24 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                           {computed.attacks.map((atk) => (
                             <tr key={atk.id} className="hover:bg-white/5 border-b border-slate-700/60">
                               <td className="py-2.5 pr-2 font-bold">
-                                <span className={atk.isMagical ? 'text-sky-400' : 'text-slate-100'}>
-                                  {atk.name}
-                                </span>
-                                {atk.isMagical && <span className="text-purple-400 ml-1">✦</span>}
+                                <button
+                                  onClick={() => setInspectorTarget({ kind: 'attack', attack: atk })}
+                                  className="text-left hover:underline cursor-pointer"
+                                  title="Inspect Weapon & Mastery"
+                                >
+                                  <span className={atk.isMagical ? 'text-sky-400' : 'text-slate-100'}>
+                                    {atk.name}
+                                  </span>
+                                  {atk.isMagical && <span className="text-purple-400 ml-1">✦</span>}
+                                  {(() => {
+                                    const mastery = getWeaponMasteryForName(atk.name);
+                                    return mastery ? (
+                                      <span className="ml-1.5 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300">
+                                        {mastery.mastery}
+                                      </span>
+                                    ) : null;
+                                  })()}
+                                </button>
                               </td>
                               <td className="py-2.5 pr-2 text-slate-300">{atk.range}</td>
                               <td className="py-2.5 px-1 text-center">
@@ -1390,7 +1441,20 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                                       characterName: character.name
                                     })
                                   }
+                                  onContextMenu={(e) =>
+                                    openRollMenu(
+                                      e,
+                                      {
+                                        label: `${atk.name} (To Hit)`,
+                                        formula: `1d20${formatSigned(atk.toHit)}`,
+                                        rollType: 'attack',
+                                        characterName: character.name
+                                      },
+                                      () => setInspectorTarget({ kind: 'attack', attack: atk })
+                                    )
+                                  }
                                   className="ddb-roll-pill px-3 py-1 text-xs min-w-[44px]"
+                                  title="Left-click: Roll • Right-click: Adv / Disadv"
                                 >
                                   {formatSigned(atk.toHit)}
                                 </button>
@@ -1455,6 +1519,81 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                           ))}
                         </tbody>
                       </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Auto-Mirrored Combat Spells (Attack, Bonus Action & Reaction Spells right inside Actions!) */}
+                {(() => {
+                  const combatSpells = character.spells.filter((sp) => {
+                    const ct = sp.castingTime.toLowerCase();
+                    const isBonus = ct.includes('bonus');
+                    const isReaction = ct.includes('reaction');
+                    const isAtk = Boolean(sp.isAttack || sp.damageDice);
+                    if (actionFilter === 'bonus') return isBonus;
+                    if (actionFilter === 'reaction') return isReaction;
+                    if (actionFilter === 'attack') return isAtk;
+                    if (actionFilter === 'all') return isBonus || isReaction || isAtk;
+                    return false;
+                  });
+                  if (combatSpells.length === 0) return null;
+                  return (
+                    <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <div className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                        Combat Spells (Quick Cast)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {combatSpells.slice(0, 10).map((sp) => {
+                          const up = computeUpcastEffect(sp, sp.level, computed.totalLevel);
+                          return (
+                            <div
+                              key={sp.id}
+                              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-700/80 bg-[#121821] text-xs"
+                            >
+                              <button
+                                onClick={() => setActiveSpellDrawer(sp)}
+                                className="min-w-0 text-left cursor-pointer"
+                              >
+                                <div className="font-bold text-slate-100 truncate hover:text-amber-300">{sp.name}</div>
+                                <div className="text-[10px] text-slate-400">
+                                  {sp.castingTime} • {sp.range} {up.scaledDice ? `• ${up.scaledDice}` : ''}
+                                </div>
+                              </button>
+                              <button
+                                onClick={() => setActiveSpellDrawer(sp)}
+                                className="px-2 py-1 rounded bg-[#bfa054] text-[#11161d] text-[10px] font-extrabold uppercase shrink-0 cursor-pointer"
+                              >
+                                Cast
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Standard 5e Combat Actions (Grapple / Shove / Opportunity Attack) */}
+                {(actionFilter === 'all' || actionFilter === 'attack' || actionFilter === 'reaction') && (
+                  <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Standard Combat Actions
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs">
+                      <div className="px-2.5 py-2 rounded-lg border border-slate-700/70 bg-[#111720]">
+                        <div className="font-bold text-slate-100">Grapple / Shove</div>
+                        <div className="text-[10px] text-amber-300 font-semibold">
+                          Save DC {8 + computed.abilities.str.modifier + computed.proficiencyBonus} (STR or DEX)
+                        </div>
+                      </div>
+                      <div className="px-2.5 py-2 rounded-lg border border-slate-700/70 bg-[#111720]">
+                        <div className="font-bold text-slate-100">Opportunity Attack</div>
+                        <div className="text-[10px] text-slate-400">Reaction • 1 Melee Attack</div>
+                      </div>
+                      <div className="px-2.5 py-2 rounded-lg border border-slate-700/70 bg-[#111720]">
+                        <div className="font-bold text-slate-100">Dodge / Disengage / Dash</div>
+                        <div className="text-[10px] text-slate-400">1 Action • Standard Movement</div>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1680,6 +1819,12 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                       className="px-3.5 py-2 rounded border border-slate-500 hover:border-amber-400 bg-[#182028] text-white text-[11px] font-extrabold uppercase tracking-wider cursor-pointer shrink-0"
                     >
                       Manage Spells ({spellLimits.preparedCount}/{spellLimits.maxPrepared})
+                    </button>
+                    <button
+                      onClick={() => setInspectorTarget({ kind: 'customSpell' })}
+                      className="px-3 py-2 rounded border border-amber-500/60 hover:border-amber-400 bg-amber-950/40 text-amber-200 text-[11px] font-extrabold uppercase tracking-wider cursor-pointer shrink-0"
+                    >
+                      + Custom Spell
                     </button>
                   </div>
 
@@ -1977,10 +2122,18 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                         {computed.encumbrance.carriedWeight} / {computed.encumbrance.carryingCapacity} lb
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">Attunement</div>
-                      <div className={`font-extrabold ${computed.attunement.used > 3 ? 'text-red-500' : 'text-purple-500'}`}>
-                        {computed.attunement.used} / {computed.attunement.max}
+                    <div className="text-right space-y-1">
+                      <button
+                        onClick={() => setInspectorTarget({ kind: 'currency' })}
+                        className="px-2.5 py-1 rounded border border-amber-500/60 bg-amber-950/40 hover:bg-amber-600 text-amber-200 hover:text-white text-[10px] font-extrabold uppercase cursor-pointer"
+                      >
+                        Manage Coins
+                      </button>
+                      <div className="text-[10px] font-bold uppercase text-[var(--ddb-text-muted)]">
+                        Attunement:{' '}
+                        <span className={`font-extrabold ${computed.attunement.used > 3 ? 'text-red-500' : 'text-purple-400'}`}>
+                          {computed.attunement.used}/{computed.attunement.max}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -2001,12 +2154,20 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                       </button>
                     ))}
                   </div>
-                  <button
-                    onClick={() => setShowAddItem((v) => !v)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--ddb-red)] text-white text-xs font-bold uppercase cursor-pointer"
-                  >
-                    <Backpack className="w-3.5 h-3.5" /> {showAddItem ? 'Done' : 'Add Equipment'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setInspectorTarget({ kind: 'customItem' })}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-500/60 bg-amber-950/40 hover:bg-amber-600 text-amber-200 hover:text-white text-xs font-bold uppercase cursor-pointer"
+                    >
+                      + Homebrew
+                    </button>
+                    <button
+                      onClick={() => setShowAddItem((v) => !v)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--ddb-red)] text-white text-xs font-bold uppercase cursor-pointer"
+                    >
+                      <Backpack className="w-3.5 h-3.5" /> {showAddItem ? 'Done' : 'Add Equipment'}
+                    </button>
+                  </div>
                 </div>
 
                 {showAddItem && (
@@ -2662,6 +2823,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           })
         }
         onClose={() => setActiveSpellDrawer(null)}
+      />
+
+      {/* Right-Click Roll Context Menu (Advantage / Flat / Disadvantage / Customize) */}
+      <RollContextMenu
+        menu={rollMenu}
+        onRoll={(req) => onRoll(req)}
+        onClose={() => setRollMenu(null)}
       />
 
       {/* Guided Level-Up Wizard Modal */}

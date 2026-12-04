@@ -16,6 +16,7 @@ import { getAutoResourcesForCharacter } from '../src/engine/classFeatureRules';
 import { getUnlockedSubclassSpells } from '../src/engine/subclassSpells';
 import { getBuilderChoicesForClass } from '../src/engine/builderChoices';
 import { applyWildShapeDamage, doubleDiceForCrit, getConcentrationSaveDc, getConditionRollFlags } from '../src/engine/combatAutomation';
+import { applyCurrencyTransaction, getWeaponMasteryForName, toggleCombatBuff } from '../src/engine/combatBuffs';
 
 // 1. Default Fighter Lvl 1 check
 const f = createBlankCharacter('u1', 'Tester');
@@ -219,5 +220,16 @@ assert.equal(wsHit2.reverted, true);
 assert.equal(wsHit2.nextActiveWildShapeId, null);
 assert.equal(wsHit2.overflowDamage, 9);
 assert.equal(wsHit2.nextHpCurrent, 67);
+
+// 13. DDB Full Parity: Active Buffs (+10 Stealth, +5 AC), Weapon Mastery & Currency Make Change
+const buffed = toggleCombatBuff(druid8, 'buff-pass-without-trace');
+assert.equal(computeCharacter(buffed).skills.stealth.total, computeCharacter(druid8).skills.stealth.total + 10);
+const shielded = toggleCombatBuff(druid8, 'buff-shield');
+assert.equal(computeCharacter(shielded).ac.total, computeCharacter(druid8).ac.total + 5);
+assert.equal(getWeaponMasteryForName('Longsword')?.mastery, 'Sap');
+const tx = applyCurrencyTransaction({ pp: 2, gp: 0, ep: 0, sp: 0, cp: 0 }, { gp: 15 }, 'spend');
+assert.equal(tx.insufficient, false);
+assert.equal(tx.next.gp, 5);
+assert.equal(tx.next.pp, 0);
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');
