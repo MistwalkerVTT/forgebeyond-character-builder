@@ -849,34 +849,56 @@ let memoryCatalog: CompendiumCatalog | null = null;
 export async function initCompendiumStore(): Promise<CompendiumCatalog> {
   const localDb = loadCatalogFromOfflineDb();
   if (localDb && localDb.counts.items > SRD_ITEMS.length) {
-    memoryCatalog = localDb;
+    memoryCatalog = enrichCatalogWithSrdSubclasses(localDb);
     console.log(
-      `[CompendiumStore] Loaded offline SQLite DB: ${localDb.counts.species} species, ${localDb.counts.classes} classes, ${localDb.counts.backgrounds} backgrounds, ${localDb.counts.feats} feats, ${localDb.counts.spells} spells, ${localDb.counts.items} items.`
+      `[CompendiumStore] Loaded offline SQLite DB: ${memoryCatalog.counts.species} species, ${memoryCatalog.counts.classes} classes, ${memoryCatalog.counts.backgrounds} backgrounds, ${memoryCatalog.counts.feats} feats, ${memoryCatalog.counts.spells} spells, ${memoryCatalog.counts.items} items.`
     );
-    return localDb;
+    return memoryCatalog;
   }
 
   const hydrated = await hydrateFromPrivateCloud();
   if (hydrated) {
-    memoryCatalog = hydrated;
-    return hydrated;
+    memoryCatalog = enrichCatalogWithSrdSubclasses(hydrated);
+    return memoryCatalog;
   }
 
   if (localDb) {
-    memoryCatalog = localDb;
-    return localDb;
+    memoryCatalog = enrichCatalogWithSrdSubclasses(localDb);
+    return memoryCatalog;
   }
 
   memoryCatalog = buildSrdOnlyCatalog();
   return memoryCatalog;
 }
 
+function enrichCatalogWithSrdSubclasses(catalog: CompendiumCatalog): CompendiumCatalog {
+  const srdByLower = new Map<string, CompendiumClass>();
+  for (const sc of SRD_CLASSES) {
+    srdByLower.set(sc.name.toLowerCase(), sc);
+  }
+  const enrichedClasses = catalog.classes.map((cls) => {
+    const srd = srdByLower.get(cls.name.toLowerCase());
+    if (!srd || !srd.subclasses?.length) return cls;
+    const existing = cls.subclasses || [];
+    const seen = new Set(existing.map((s) => s.name.toLowerCase().trim()));
+    const added = srd.subclasses
+      .filter((s) => !seen.has(s.name.toLowerCase().trim()))
+      .map((s) => ({ ...s, classId: cls.id }));
+    if (added.length === 0) return cls;
+    return {
+      ...cls,
+      subclasses: [...existing, ...added].sort((a, b) => a.name.localeCompare(b.name))
+    };
+  });
+  return { ...catalog, classes: enrichedClasses };
+}
+
 export function getCachedCatalog(): CompendiumCatalog {
   if (memoryCatalog) return memoryCatalog;
   const localDb = loadCatalogFromOfflineDb();
   if (localDb) {
-    memoryCatalog = localDb;
-    return localDb;
+    memoryCatalog = enrichCatalogWithSrdSubclasses(localDb);
+    return memoryCatalog;
   }
   memoryCatalog = buildSrdOnlyCatalog();
   return memoryCatalog;

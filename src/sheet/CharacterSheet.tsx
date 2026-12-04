@@ -472,11 +472,11 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   );
 
   return (
-    <div className="ddb-sheet-backdrop min-h-[calc(100vh-56px)] overflow-x-hidden">
-    <div className="max-w-[1440px] mx-auto px-3 sm:px-5 py-3 sm:py-4 pb-36 lg:pb-24 space-y-3 sm:space-y-4">
+    <div className="ddb-sheet-backdrop min-h-[calc(100vh-56px)] overflow-x-clip">
+    <div className="max-w-[1440px] mx-auto px-3 sm:px-5 pt-0 pb-36 lg:pt-4 lg:pb-24 space-y-3 sm:space-y-4">
       {/* STICKY MOBILE COMPACT COMBAT HEADER (< lg) — Includes Portrait + Vitals + Quick Actions */}
       <div
-        className="lg:hidden sticky top-14 z-30 -mx-3 px-3 py-2.5 border-b shadow-md bg-[#12181f]/95 backdrop-blur-md text-slate-100 border-slate-700 space-y-2"
+        className="lg:hidden sticky top-14 z-30 -mx-3 sm:-mx-5 px-3 sm:px-5 py-2.5 border-b shadow-md bg-[#12181f]/95 backdrop-blur-md text-slate-100 border-slate-700 space-y-2"
       >
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
