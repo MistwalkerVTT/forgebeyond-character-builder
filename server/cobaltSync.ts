@@ -570,6 +570,8 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
     : [];
 
   // Deep harvest spells across ALL 2014 + 2024 spellcasting classes
+  // Note: D&D Beyond returns cantrips + known spells on `/game-data/spells`,
+  // and prepared casters' leveled spell lists (Druid, Cleric, Paladin, Artificer, Ranger) on `/game-data/always-known-spells`!
   const spellClassSeeds: [number, string][] = [
     [8, 'Wizard'], [2190886, 'Wizard'],
     [2, 'Cleric'], [2190877, 'Cleric'],
@@ -581,10 +583,25 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
     [5, 'Ranger'], [2190882, 'Ranger'],
     [252717, 'Artificer']
   ];
+  const preparedClassSeeds: [number, string][] = [
+    [2, 'Cleric'], [2190877, 'Cleric'],
+    [3, 'Druid'], [2190878, 'Druid'],
+    [4, 'Paladin'], [2190881, 'Paladin'],
+    [5, 'Ranger'], [2190882, 'Ranger'],
+    [252717, 'Artificer']
+  ];
+  const spellRequests: { className: string; url: string }[] = [
+    ...spellClassSeeds.map(([cid, className]) => ({
+      className,
+      url: `https://character-service.dndbeyond.com/character/v5/game-data/spells?classId=${cid}&classLevel=20&showLegacy=true`
+    })),
+    ...preparedClassSeeds.map(([cid, className]) => ({
+      className,
+      url: `https://character-service.dndbeyond.com/character/v5/game-data/always-known-spells?classId=${cid}&classLevel=20&showLegacy=true`
+    }))
+  ];
   const spellResults = await Promise.allSettled(
-    spellClassSeeds.map(([cid]) =>
-      ddbFetchJson(`https://character-service.dndbeyond.com/character/v5/game-data/spells?classId=${cid}&classLevel=20&showLegacy=true`, bearer)
-    )
+    spellRequests.map((req) => ddbFetchJson(req.url, bearer))
   );
   const spellMap = new Map<string, CompendiumSpell>();
   for (const s of SRD_SPELLS) {
@@ -592,7 +609,7 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
   }
   spellResults.forEach((res, idx) => {
     if (res.status === 'fulfilled' && Array.isArray(res.value?.data)) {
-      const className = spellClassSeeds[idx][1];
+      const className = spellRequests[idx].className;
       for (const sp of normalizeSpells(res.value.data, className)) {
         const key = `${sp.name.toLowerCase()}::${sp.edition}`;
         const existing = spellMap.get(key);

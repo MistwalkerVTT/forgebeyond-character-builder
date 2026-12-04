@@ -4,7 +4,7 @@ import cors from 'cors';
 import compression from 'compression';
 import path from 'path';
 import fs from 'fs';
-import { getCachedCatalog, getCobaltStatus, syncCatalogFromDdb } from './cobaltSync';
+import { getCachedCatalog, getCobaltStatus, initCompendiumStore, syncCatalogFromDdb } from './cobaltSync';
 import {
   deleteCharacterById,
   getCharacterById,
@@ -156,4 +156,19 @@ if (fs.existsSync(distDir)) {
 
 app.listen(PORT, () => {
   console.log(`[ForgeBeyond] Standalone D&D 5e Character Builder API listening on http://localhost:${PORT}`);
+  // Automatically hydrate offline DB / private cloud, and auto-sync Cobalt on boot so full 800+ spells are always ready
+  initCompendiumStore()
+    .then(async (cat) => {
+      const status = getCobaltStatus();
+      if (cat.counts.spells < 100 && status.hasServerCobalt) {
+        console.log('[ForgeBeyond] Boot catalog has only SRD fallback — auto-syncing full Cobalt compendium...');
+        const synced = await syncCatalogFromDdb();
+        console.log(
+          `[ForgeBeyond] Auto-sync complete: ${synced.counts.spells} spells, ${synced.counts.items} items, ${synced.counts.species} species, ${synced.counts.classes} classes.`
+        );
+      }
+    })
+    .catch((err) => {
+      console.warn('[ForgeBeyond] Startup compendium init/sync warning:', err?.message || err);
+    });
 });
