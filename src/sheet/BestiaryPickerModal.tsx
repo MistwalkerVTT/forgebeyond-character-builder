@@ -118,6 +118,8 @@ export const BestiaryPickerModal: React.FC<BestiaryPickerModalProps> = ({
       hpCurrent: m.hp,
       hpMax: m.hp,
       speed: m.speed,
+      cr: m.crLabel,
+      abilities: m.abilities,
       attacks: attacks.length > 0 ? attacks : [{ name: 'Strike', toHit: 3, damage: '1d6+1' }],
       notes: summaryNotes
     });

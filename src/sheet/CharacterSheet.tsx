@@ -21,7 +21,8 @@ import { ManageSpellsDrawer } from './ManageSpellsDrawer';
 import { SpellDetailDrawer } from './SpellDetailDrawer';
 import { BestiaryPickerModal } from './BestiaryPickerModal';
 import { SheetInspectorDrawer, type InspectorTarget } from './SheetInspectorDrawer';
-import { getConcentrationSaveDc, getConditionRollFlags } from '../engine/combatAutomation';
+import { applyWildShapeDamage, getConcentrationSaveDc, getConditionRollFlags } from '../engine/combatAutomation';
+import { syncCharacterToMistWalker } from '../services/mistwalkerBridge';
 import { RestModal } from './RestModal';
 import { PortraitUploader } from '../components/PortraitUploader';
 import {
@@ -119,6 +120,11 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
     () => getConditionRollFlags(character.activeConditions, character.exhaustion, character.preferences.edition),
     [character.activeConditions, character.exhaustion, character.preferences.edition]
   );
+  const activeWildShape = useMemo(
+    () => (character.activeWildShapeId ? character.extras.find((e) => e.id === character.activeWildShapeId) || null : null),
+    [character.activeWildShapeId, character.extras]
+  );
+  const [mwSyncMsg, setMwSyncMsg] = useState<string | null>(null);
   const [newExtraName, setNewExtraName] = useState('');
   const [newExtraCat, setNewExtraCat] = useState<'familiar' | 'wildshape' | 'mount' | 'companion' | 'sidekick'>('familiar');
   const [showAddMod, setShowAddMod] = useState(false);
@@ -130,21 +136,41 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
     const amt = Math.max(0, parseInt(hpDelta, 10) || 0);
     if (amt === 0) return;
     if (direction === 'heal') {
-      onChange({
-        ...character,
-        hpCurrent: Math.min(computed.maxHp.total, character.hpCurrent + amt),
-        deathSaves: character.hpCurrent === 0 ? { successes: 0, failures: 0 } : character.deathSaves
-      });
-    } else {
-      let remaining = amt;
-      let nextTemp = character.hpTemp;
-      if (nextTemp > 0) {
-        const absorbed = Math.min(nextTemp, remaining);
-        nextTemp -= absorbed;
-        remaining -= absorbed;
+      if (activeWildShape) {
+        onChange({
+          ...character,
+          extras: character.extras.map((e) =>
+            e.id === activeWildShape.id ? { ...e, hpCurrent: Math.min(e.hpMax, e.hpCurrent + amt) } : e
+          )
+        });
+      } else {
+        onChange({
+          ...character,
+          hpCurrent: Math.min(computed.maxHp.total, character.hpCurrent + amt),
+          deathSaves: character.hpCurrent === 0 ? { successes: 0, failures: 0 } : character.deathSaves
+        });
       }
-      const nextHp = Math.max(0, character.hpCurrent - remaining);
-      onChange({ ...character, hpCurrent: nextHp, hpTemp: nextTemp });
+    } else {
+      const wsResult = applyWildShapeDamage(character, amt);
+      if (wsResult) {
+        onChange({
+          ...character,
+          extras: wsResult.nextExtras,
+          hpCurrent: wsResult.nextHpCurrent,
+          hpTemp: wsResult.nextHpTemp,
+          activeWildShapeId: wsResult.nextActiveWildShapeId
+        });
+      } else {
+        let remaining = amt;
+        let nextTemp = character.hpTemp;
+        if (nextTemp > 0) {
+          const absorbed = Math.min(nextTemp, remaining);
+          nextTemp -= absorbed;
+          remaining -= absorbed;
+        }
+        const nextHp = Math.max(0, character.hpCurrent - remaining);
+        onChange({ ...character, hpCurrent: nextHp, hpTemp: nextTemp });
+      }
       if (character.concentratingOn && amt > 0) {
         setConcentrationCheck({
           spellName: character.concentratingOn,
@@ -154,6 +180,37 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
       }
     }
     setHpDelta('');
+  };
+
+  const handleSyncMistWalker = async () => {
+    const res = await syncCharacterToMistWalker(character);
+    setMwSyncMsg(res.message);
+    setTimeout(() => setMwSyncMsg(null), 4000);
+  };
+
+  const toggleTransformForm = (extraId: string) => {
+    if (character.activeWildShapeId === extraId) {
+      onChange({ ...character, activeWildShapeId: null });
+      return;
+    }
+    const target = character.extras.find((e) => e.id === extraId);
+    if (!target) return;
+    // Reset beast HP to max on fresh transform & spend 1 Wild Shape resource if available
+    const nextExtras = character.extras.map((e) =>
+      e.id === extraId ? { ...e, hpCurrent: e.hpMax } : e
+    );
+    const nextResources =
+      target.category === 'wildshape'
+        ? character.resources.map((r) =>
+            r.name.toLowerCase().includes('wild shape') && r.used < r.max ? { ...r, used: r.used + 1 } : r
+          )
+        : character.resources;
+    onChange({
+      ...character,
+      activeWildShapeId: extraId,
+      extras: nextExtras,
+      resources: nextResources
+    });
   };
 
   const toggleCondition = (cond: ConditionName) => {
@@ -487,14 +544,78 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
             <Download className="w-3.5 h-3.5" /> Export PDF
           </button>
           <button
-            onClick={handleExportMistWalker}
+            onClick={handleSyncMistWalker}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-emerald-600/70 hover:border-emerald-400 bg-emerald-950/60 text-emerald-200 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
-            title="Export MistWalker-compatible JSON"
+            title="Sync character directly to MistWalker VTT (or copy JSON offline)"
           >
-            <Download className="w-3.5 h-3.5" /> MistWalker JSON
+            <Share2 className="w-3.5 h-3.5" /> {mwSyncMsg ? 'Synced ✓' : 'Sync MistWalker'}
           </button>
         </div>
       </div>
+
+      {/* ACTIVE WILD SHAPE / POLYMORPH FORM BANNER */}
+      {activeWildShape && (
+        <div className="rounded-xl border-2 border-emerald-500/80 bg-emerald-950/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider">
+                Active Form
+              </span>
+              <span className="font-display font-bold text-base text-white">{activeWildShape.name}</span>
+              <span className="text-xs text-emerald-200 font-semibold">
+                AC {activeWildShape.ac} • HP {activeWildShape.hpCurrent}/{activeWildShape.hpMax} • {activeWildShape.speed}
+              </span>
+            </div>
+            <div className="text-[11px] text-emerald-200/80">
+              Damage hits Beast HP first — overflow damage carries cleanly back to your real HP ({character.hpCurrent}/{computed.maxHp.total}).
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(activeWildShape.attacks || []).map((atk, idx) => (
+              <div key={idx} className="flex items-center gap-1">
+                <button
+                  onClick={() =>
+                    onRoll({
+                      label: `${activeWildShape.name} — ${atk.name} (Hit)`,
+                      formula: `1d20${formatSigned(atk.toHit)}`,
+                      rollType: 'attack',
+                      characterName: character.name
+                    })
+                  }
+                  className="ddb-roll-pill px-2.5 py-1 text-[11px]"
+                >
+                  {atk.name} {formatSigned(atk.toHit)}
+                </button>
+                <button
+                  onClick={() =>
+                    onRoll({
+                      label: `${activeWildShape.name} — ${atk.name} (Damage)`,
+                      formula: atk.damage,
+                      rollType: 'damage',
+                      characterName: character.name
+                    })
+                  }
+                  className="ddb-roll-pill px-2 py-1 text-[11px]"
+                >
+                  {atk.damage}
+                </button>
+              </div>
+            ))}
+            <button
+              onClick={() => toggleTransformForm(activeWildShape.id)}
+              className="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-600 text-white text-[11px] font-extrabold uppercase cursor-pointer"
+            >
+              Revert Form
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mwSyncMsg && (
+        <div className="rounded-lg border border-emerald-500/50 bg-emerald-950/60 px-3.5 py-2 text-xs font-semibold text-emerald-200">
+          {mwSyncMsg}
+        </div>
+      )}
 
       {/* ACTIVE COMBAT BAR: Defenses/Conditions Trigger + Concentration Auto-Save Prompt */}
       <div className="flex flex-wrap items-center gap-2">
@@ -2375,14 +2496,30 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                               {ex.category} • AC {ex.ac} • {ex.speed}
                             </div>
                           </div>
-                          <button
-                            onClick={() =>
-                              onChange({ ...character, extras: character.extras.filter((x) => x.id !== ex.id) })
-                            }
-                            className="text-red-500 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => toggleTransformForm(ex.id)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase cursor-pointer border ${
+                                character.activeWildShapeId === ex.id
+                                  ? 'bg-emerald-600 border-emerald-400 text-white'
+                                  : 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300 hover:bg-emerald-600 hover:text-white'
+                              }`}
+                            >
+                              {character.activeWildShapeId === ex.id ? 'Active ✓ (Revert)' : 'Transform'}
+                            </button>
+                            <button
+                              onClick={() =>
+                                onChange({
+                                  ...character,
+                                  activeWildShapeId: character.activeWildShapeId === ex.id ? null : character.activeWildShapeId,
+                                  extras: character.extras.filter((x) => x.id !== ex.id)
+                                })
+                              }
+                              className="text-red-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                         <div className="flex items-center justify-between">
                           <span>HP: <strong>{ex.hpCurrent} / {ex.hpMax}</strong></span>

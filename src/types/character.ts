@@ -265,6 +265,7 @@ export interface ExtraCreature {
   hpMax: number;
   speed: string;
   cr?: string;
+  abilities?: Record<AbilityKey, number>;
   attacks: { name: string; toHit: number; damage: string; notes?: string }[];
   notes?: string;
 }
@@ -336,6 +337,7 @@ export interface CharacterSheetData {
   exhaustion: number; // 0-6
   activeConditions: ConditionName[];
   concentratingOn?: string | null;
+  activeWildShapeId?: string | null;
 
   // Defenses & Proficiencies
   resistances: string[];

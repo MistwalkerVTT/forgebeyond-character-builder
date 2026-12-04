@@ -95,3 +95,51 @@ export function doubleDiceForCrit(formula: string): string {
     return `${doubled}d${sidesStr}`;
   });
 }
+
+export interface WildShapeDamageResult {
+  nextExtras: import('../types/character').ExtraCreature[];
+  nextHpCurrent: number;
+  nextHpTemp: number;
+  nextActiveWildShapeId: string | null;
+  reverted: boolean;
+  overflowDamage: number;
+}
+
+/**
+ * Applies damage while in an Active Wild Shape / Polymorph form:
+ * Beast HP absorbs damage first; any excess carries over to Temp HP -> Character HP
+ * and automatically reverts the character out of Beast form.
+ */
+export function applyWildShapeDamage(
+  character: import('../types/character').CharacterSheetData,
+  damage: number
+): WildShapeDamageResult | null {
+  if (!character.activeWildShapeId || damage <= 0) return null;
+  const activeForm = character.extras.find((e) => e.id === character.activeWildShapeId);
+  if (!activeForm) return null;
+
+  const absorbedByForm = Math.min(activeForm.hpCurrent, damage);
+  const nextFormHp = activeForm.hpCurrent - absorbedByForm;
+  let overflow = damage - absorbedByForm;
+  const reverted = nextFormHp <= 0;
+
+  let nextTemp = character.hpTemp;
+  let nextHp = character.hpCurrent;
+  if (overflow > 0) {
+    if (nextTemp > 0) {
+      const tempAbs = Math.min(nextTemp, overflow);
+      nextTemp -= tempAbs;
+      overflow -= tempAbs;
+    }
+    nextHp = Math.max(0, nextHp - overflow);
+  }
+
+  return {
+    nextExtras: character.extras.map((e) => (e.id === activeForm.id ? { ...e, hpCurrent: nextFormHp } : e)),
+    nextHpCurrent: nextHp,
+    nextHpTemp: nextTemp,
+    nextActiveWildShapeId: reverted ? null : character.activeWildShapeId,
+    reverted,
+    overflowDamage: damage - absorbedByForm
+  };
+}

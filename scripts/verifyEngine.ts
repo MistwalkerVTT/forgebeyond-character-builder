@@ -15,7 +15,7 @@ import { computeUpcastEffect, getClassSpellLimits } from '../src/engine/spellSca
 import { getAutoResourcesForCharacter } from '../src/engine/classFeatureRules';
 import { getUnlockedSubclassSpells } from '../src/engine/subclassSpells';
 import { getBuilderChoicesForClass } from '../src/engine/builderChoices';
-import { doubleDiceForCrit, getConcentrationSaveDc, getConditionRollFlags } from '../src/engine/combatAutomation';
+import { applyWildShapeDamage, doubleDiceForCrit, getConcentrationSaveDc, getConditionRollFlags } from '../src/engine/combatAutomation';
 
 // 1. Default Fighter Lvl 1 check
 const f = createBlankCharacter('u1', 'Tester');
@@ -199,5 +199,25 @@ const condFlags = getConditionRollFlags(['Poisoned'], 2, '2024');
 assert.equal(condFlags.attackRoll, 'dis');
 assert.equal(condFlags.d20Penalty, -4);
 assert.equal(condFlags.speedPenaltyFt, 10);
+
+// 12. Tier 2: Active Wild Shape / Polymorph Overflow Damage & Auto-Revert
+const wsChar = createBlankCharacter('u1', 'Tester');
+wsChar.hpCurrent = 76;
+wsChar.hpTemp = 0;
+wsChar.extras = [
+  { id: 'eagle-1', name: 'Giant Eagle', category: 'wildshape', creatureType: 'Large Beast', ac: 13, hpCurrent: 26, hpMax: 26, speed: '10 ft., fly 80 ft.', attacks: [] }
+];
+wsChar.activeWildShapeId = 'eagle-1';
+const wsHit1 = applyWildShapeDamage(wsChar, 10)!;
+assert.equal(wsHit1.reverted, false);
+assert.equal(wsHit1.nextExtras[0].hpCurrent, 16);
+assert.equal(wsHit1.nextHpCurrent, 76);
+
+wsChar.extras = wsHit1.nextExtras;
+const wsHit2 = applyWildShapeDamage(wsChar, 25)!; // 16 absorbed, 9 overflow -> 76 - 9 = 67 HP, auto-reverts!
+assert.equal(wsHit2.reverted, true);
+assert.equal(wsHit2.nextActiveWildShapeId, null);
+assert.equal(wsHit2.overflowDamage, 9);
+assert.equal(wsHit2.nextHpCurrent, 67);
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');
