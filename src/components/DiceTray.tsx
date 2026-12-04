@@ -276,17 +276,18 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
         </div>
       )}
 
-      {/* Roll Result Toast (Top banner on mobile so it never collides with bottom nav; Bottom-Right on lg+) */}
+      {/* Roll Result Toast (Top-right on desktop & mobile so it never blocks bottom drawer buttons or bottom-left Dice FAB) */}
       {latestRoll && (
         <div
-          className="fixed top-16 inset-x-3 sm:left-auto sm:w-80 lg:top-auto lg:bottom-4 lg:right-4 z-50 rounded-xl border-2 shadow-2xl p-3.5"
+          className="fixed top-16 inset-x-3 sm:left-auto sm:right-4 sm:w-80 z-50 rounded-xl border-2 shadow-2xl p-3.5"
           style={{
             backgroundColor: 'var(--ddb-surface)',
-            borderColor: latestRoll.isNat20
-              ? '#10b981'
-              : latestRoll.isNat1
-                ? '#ef4444'
-                : 'var(--ddb-red)'
+            borderColor:
+              latestRoll.isNat20 || latestRoll.rollType === 'healing'
+                ? '#10b981'
+                : latestRoll.isNat1
+                  ? '#ef4444'
+                  : 'var(--ddb-red)'
           }}
         >
           <div className="flex items-start justify-between gap-2">
@@ -311,7 +312,11 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
             </div>
             <div
               className={`text-3xl font-extrabold shrink-0 ${
-                latestRoll.isNat20 ? 'text-emerald-500' : latestRoll.isNat1 ? 'text-red-500' : ''
+                latestRoll.isNat20 || latestRoll.rollType === 'healing'
+                  ? 'text-emerald-500'
+                  : latestRoll.isNat1
+                    ? 'text-red-500'
+                    : ''
               }`}
             >
               {latestRoll.total}

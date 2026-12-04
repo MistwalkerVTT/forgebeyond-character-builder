@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   CloudOff,
@@ -34,6 +34,15 @@ export const OfflineModal: React.FC<OfflineModalProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -170,10 +179,10 @@ export const OfflineModal: React.FC<OfflineModalProps> = ({
               ].map((stat) => (
                 <div
                   key={stat.label}
-                  className="rounded-lg border border-slate-700/70 bg-[#151d27] px-2 py-2"
+                  className="rounded-lg border border-slate-700/70 bg-[#151d27] px-1.5 py-2"
                 >
                   <div className="text-base font-extrabold text-white">{stat.val.toLocaleString()}</div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400">{stat.label}</div>
+                  <div className="text-[9px] font-bold uppercase tracking-tight text-slate-400 leading-tight truncate">{stat.label}</div>
                 </div>
               ))}
             </div>

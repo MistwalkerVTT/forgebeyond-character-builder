@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import {
   ABILITIES,
@@ -13,7 +13,7 @@ import type { CompendiumCatalog } from '../types/compendium';
 import type { DiceRollRequest } from '../types/dice';
 import { computeCharacter, formatSigned } from '../engine/characterCalculator';
 import { getMaxAttunementSlots } from '../engine/rulesValidator';
-import { computeUpcastEffect, getClassSpellLimits } from '../engine/spellScaling';
+import { computeUpcastEffect, getClassSpellLimits, isHealingSpell } from '../engine/spellScaling';
 import { exportToMistWalkerJson } from '../engine/characterFactory';
 import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
@@ -121,6 +121,13 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
     rolled?: number;
     passed?: boolean;
   } | null>(null);
+
+  // Auto-clear concentration check banner whenever concentration ends (e.g. Long Rest, Drop, Unconscious)
+  useEffect(() => {
+    if (!character.concentratingOn) {
+      setConcentrationCheck(null);
+    }
+  }, [character.concentratingOn]);
   const conditionFlags = useMemo(
     () => getConditionRollFlags(character.activeConditions, character.exhaustion, character.preferences.edition),
     [character.activeConditions, character.exhaustion, character.preferences.edition]
@@ -844,7 +851,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                 >
                   <Info className="w-3 h-3" />
                 </button>
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
+                <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide text-slate-300 pr-3 truncate max-w-full">
                   {ab.label}
                 </div>
                 <button
@@ -1363,7 +1370,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
         >
           {/* Tab Strip */}
           <div
-            className={`${mobileSection === 'more' ? 'flex' : 'hidden'} lg:flex items-center overflow-x-auto no-scrollbar border-b border-slate-700 px-2 pt-2 gap-1`}
+            className={`${mobileSection === 'more' ? 'flex' : 'hidden'} lg:flex flex-wrap items-center border-b border-slate-700 px-2 pt-1.5 gap-x-0.5`}
           >
             {(
               [
@@ -1379,7 +1386,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
               <button
                 key={id}
                 onClick={() => setActiveTab(id)}
-                className={`px-3 py-2 text-[11px] font-bold uppercase tracking-wider border-b-2 transition whitespace-nowrap cursor-pointer ${
+                className={`px-2 py-2 text-[10px] font-bold uppercase tracking-wide border-b-2 transition whitespace-nowrap cursor-pointer ${
                   activeTab === id
                     ? 'border-sky-400 text-white'
                     : 'border-transparent text-slate-400 hover:text-slate-100'
@@ -1632,6 +1639,112 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Custom Actions (+ Custom Action) */}
+                {(() => {
+                  const filteredCustom = (character.customActions || []).filter((ca) => {
+                    if (actionFilter === 'all') return true;
+                    if (actionFilter === 'attack') return ca.activation === 'action';
+                    if (actionFilter === 'bonus') return ca.activation === 'bonus';
+                    if (actionFilter === 'reaction') return ca.activation === 'reaction';
+                    return false;
+                  });
+                  if (filteredCustom.length === 0) return null;
+                  return (
+                    <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--ddb-border)' }}>
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                        <Zap className="w-3.5 h-3.5" /> Custom Actions
+                      </div>
+                      <div className="space-y-1.5">
+                        {filteredCustom.map((ca) => {
+                          const abMod =
+                            ca.ability && ca.ability !== 'none'
+                              ? computed.abilities[ca.ability]?.modifier ?? 0
+                              : 0;
+                          const hitBonus =
+                            abMod + (ca.proficient ? computed.proficiencyBonus : 0) + (ca.toHitBonus || 0);
+                          const dmgBonus = abMod + (ca.damageBonus || 0);
+                          const dmgFormula = ca.damageDice
+                            ? `${ca.damageDice}${dmgBonus !== 0 ? formatSigned(dmgBonus) : ''}`
+                            : '';
+                          return (
+                            <div
+                              key={ca.id}
+                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-700/80 bg-[#121821] text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold text-slate-100">{ca.name}</span>
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">
+                                    {ca.activation}
+                                  </span>
+                                  {ca.range && (
+                                    <span className="text-[10px] text-slate-400">{ca.range}</span>
+                                  )}
+                                </div>
+                                {ca.description && (
+                                  <div className="text-[11px] text-slate-400 mt-0.5">{ca.description}</div>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {ca.attackType !== 'none' && ca.attackType !== 'save' && (
+                                  <button
+                                    onClick={() =>
+                                      onRoll({
+                                        label: `${ca.name} (To Hit)`,
+                                        formula: `1d20${formatSigned(hitBonus)}`,
+                                        rollType: 'attack',
+                                        characterName: character.name
+                                      })
+                                    }
+                                    className="ddb-roll-pill px-2.5 py-1 text-[11px]"
+                                  >
+                                    Hit {formatSigned(hitBonus)}
+                                  </button>
+                                )}
+                                {ca.saveAbility && (
+                                  <span className="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-[10px] font-bold text-slate-200">
+                                    {ca.saveAbility.toUpperCase()} DC {ca.saveDc || 8 + abMod + computed.proficiencyBonus}
+                                  </span>
+                                )}
+                                {dmgFormula && (
+                                  <button
+                                    onClick={() =>
+                                      onRoll({
+                                        label: `${ca.name} Damage`,
+                                        formula: dmgFormula,
+                                        rollType: (ca.damageType || '').toLowerCase() === 'healing' ? 'healing' : 'damage',
+                                        damageType: ca.damageType || 'Damage',
+                                        characterName: character.name
+                                      })
+                                    }
+                                    className="ddb-roll-pill px-2.5 py-1 text-[11px]"
+                                  >
+                                    {dmgFormula} {ca.damageType || ''}
+                                  </button>
+                                )}
+                                {!readOnly && (
+                                  <button
+                                    onClick={() =>
+                                      onChange({
+                                        ...character,
+                                        customActions: (character.customActions || []).filter((x) => x.id !== ca.id)
+                                      })
+                                    }
+                                    className="p-1 rounded text-slate-500 hover:text-red-400 cursor-pointer"
+                                    title="Remove custom action"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Auto-Mirrored Combat Spells (Attack, Bonus Action & Reaction Spells right inside Actions!) */}
                 {(() => {
@@ -2920,6 +3033,11 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
       <SpellDetailDrawer
         spell={activeSpellDrawer}
         spellcasting={computed.spellcasting}
+        spellcastingMod={
+          computed.spellcasting.primaryAbility
+            ? computed.abilities[computed.spellcasting.primaryAbility]?.modifier ?? 0
+            : 0
+        }
         spellSlotsUsed={character.spellSlotsUsed || {}}
         pactSlotsUsed={character.pactSlotsUsed || 0}
         characterLevel={computed.totalLevel}
@@ -2932,15 +3050,16 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           setMwSyncMsg(`Cast ${sp.name} as a Ritual (0 spell slots used).`);
           setTimeout(() => setMwSyncMsg(null), 3500);
         }}
-        onRollDamage={(sp, lvl, formula) =>
+        onRollDamage={(sp, lvl, formula) => {
+          const healing = isHealingSpell(sp);
           onRoll({
             label: `${sp.name}${lvl > sp.level ? ` (Upcast Lvl ${lvl})` : ''}`,
             formula,
-            rollType: 'damage',
-            damageType: sp.damageType || 'Effect',
+            rollType: healing ? 'healing' : 'damage',
+            damageType: healing ? 'Healing' : sp.damageType || 'Effect',
             characterName: character.name
-          })
-        }
+          });
+        }}
         onClose={() => setActiveSpellDrawer(null)}
       />
 

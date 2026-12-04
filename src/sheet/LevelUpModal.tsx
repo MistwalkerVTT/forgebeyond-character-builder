@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpCircle, CheckCircle2, Dices, Sparkles, X } from 'lucide-react';
 import type { CharacterSheetData } from '../types/character';
 import type { CompendiumCatalog } from '../types/compendium';
@@ -29,6 +29,15 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
   const [selectedClassId, setSelectedClassId] = useState<string>(character.classes[0]?.id || '');
   const [hpMode, setHpMode] = useState<'fixed' | 'roll'>('fixed');
   const [rolledHp, setRolledHp] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   const computed = useMemo(() => computeCharacter(character), [character]);
   const targetClass = character.classes.find((c) => c.id === selectedClassId) || character.classes[0];

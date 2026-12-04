@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -114,6 +114,15 @@ export const SheetInspectorDrawer: React.FC<SheetInspectorDrawerProps> = ({
   const [caDesc, setCaDesc] = useState('');
   const [contName, setContName] = useState('');
   const [contIgnoresWeight, setContIgnoresWeight] = useState(false);
+
+  useEffect(() => {
+    if (!target) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [target, onClose]);
 
   if (!target) return null;
 

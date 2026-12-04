@@ -11,7 +11,7 @@ import {
   getMaxAttunementSlots,
   getMaxLevelForClass
 } from '../src/engine/rulesValidator';
-import { computeUpcastEffect, getClassSpellLimits } from '../src/engine/spellScaling';
+import { computeUpcastEffect, getClassSpellLimits, isHealingSpell } from '../src/engine/spellScaling';
 import { getAutoResourcesForCharacter } from '../src/engine/classFeatureRules';
 import { getUnlockedSubclassSpells } from '../src/engine/subclassSpells';
 import { getBuilderChoicesForClass } from '../src/engine/builderChoices';
@@ -231,5 +231,28 @@ const tx = applyCurrencyTransaction({ pp: 2, gp: 0, ep: 0, sp: 0, cp: 0 }, { gp:
 assert.equal(tx.insufficient, false);
 assert.equal(tx.next.gp, 5);
 assert.equal(tx.next.pp, 0);
+
+// 14. E2E QA Fix: Healing Spell Scaling includes Spellcasting Modifier (+WIS) & isHealingSpell detection
+const cwSpell = {
+  id: 'sp-cw',
+  name: 'Cure Wounds',
+  level: 1,
+  school: 'Abjuration',
+  castingTime: '1 Action',
+  range: 'Touch',
+  components: 'V, S',
+  duration: 'Instantaneous',
+  concentration: false,
+  ritual: false,
+  description: 'A creature you touch regains a number of Hit Points equal to 2d8 plus your spellcasting ability modifier.',
+  damageDice: '2d8',
+  damageType: 'Healing',
+  prepared: true
+};
+assert.equal(isHealingSpell(cwSpell), true);
+const cwUpcast2 = computeUpcastEffect(cwSpell, 2, 3, 3);
+assert.equal(cwUpcast2.scaledDice, '3d8+3');
+const cwBase = computeUpcastEffect(cwSpell, 1, 3, 3);
+assert.equal(cwBase.scaledDice, '2d8+3');
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');

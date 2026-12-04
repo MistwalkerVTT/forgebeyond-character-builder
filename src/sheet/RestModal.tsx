@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Dices, Flame, Moon, Sparkles, X } from 'lucide-react';
 import type { CharacterSheetData } from '../types/character';
 import type { ComputedCharacter } from '../engine/characterCalculator';
@@ -37,6 +37,15 @@ export const RestModal: React.FC<RestModalProps> = ({
     }
     return null;
   }, [character.classes]);
+
+  useEffect(() => {
+    if (!mode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mode, onClose]);
 
   if (!mode) return null;
 

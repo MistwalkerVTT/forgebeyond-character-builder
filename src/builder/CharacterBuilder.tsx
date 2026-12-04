@@ -69,16 +69,6 @@ const BUILDER_TABS: { id: BuilderTab; label: string; isSettings?: boolean }[] = 
 ];
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
-const FIGHTING_STYLES = [
-  'Archery',
-  'Defense',
-  'Dueling',
-  'Great Weapon Fighting',
-  'Protection',
-  'Two-Weapon Fighting',
-  'Blind Fighting',
-  'Thrown Weapon Fighting'
-];
 
 const CLASS_COLORS: Record<string, string> = {
   barbarian: '#b45309',
@@ -215,6 +205,8 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
     };
     const nextComp = computeCharacter(updated);
     updated.hpCurrent = nextComp.maxHp.total;
+    updated.resources = mergeAutoResources(updated.resources, getAutoResourcesForCharacter(updated, nextComp));
+    updated.spells = syncSubclassAlwaysPreparedSpells(updated, catalog);
     onChange(updated);
     setShowAddClassBrowser(false);
   };
@@ -235,11 +227,56 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
   };
 
   const removeClassEntry = (entryId: string) => {
+    const removed = character.classes.find((c) => c.id === entryId);
     const remaining = character.classes.filter((c) => c.id !== entryId);
     if (remaining.length > 0 && !remaining.some((c) => c.isStartingClass)) {
       remaining[0] = { ...remaining[0], isStartingClass: true };
     }
-    onChange({ ...character, classes: remaining });
+
+    // Recompute class proficiencies cleanly from remaining classes + background tools
+    const remArmor = new Set<string>();
+    const remWeapons = new Set<string>();
+    const remTools = new Set<string>(character.backgroundTools || []);
+    for (const c of remaining) {
+      const def =
+        catalog.classes.find((x) => x.id === c.classId) ||
+        catalog.classes.find((x) => x.name.toLowerCase() === c.className.toLowerCase());
+      if (def) {
+        def.armorProficiencies.forEach((p) => remArmor.add(p));
+        def.weaponProficiencies.forEach((p) => remWeapons.add(p));
+        def.toolProficiencies.forEach((p) => remTools.add(p));
+      }
+    }
+
+    // Remove class-sourced resources (e.g. Second Wind when removing Fighter)
+    const removedNameLower = (removed?.className || '').toLowerCase();
+    const cleanedResources = character.resources.filter(
+      (r) => !removedNameLower || (r.source || '').toLowerCase() !== removedNameLower
+    );
+
+    // If removing the default starter Fighter leaves 0 classes, clear untouched default Fighter starter gear
+    const DEFAULT_FIGHTER_STARTER = new Set(['Chain Mail', 'Longsword', 'Shield']);
+    const cleanedInventory =
+      remaining.length === 0 && removedNameLower === 'fighter'
+        ? character.inventory.filter((it) => it.compendiumId || !DEFAULT_FIGHTER_STARTER.has(it.name))
+        : character.inventory;
+
+    const updated: CharacterSheetData = {
+      ...character,
+      classes: remaining,
+      armorProficiencies: Array.from(remArmor),
+      weaponProficiencies: Array.from(remWeapons),
+      toolProficiencies: Array.from(remTools),
+      resources: cleanedResources,
+      inventory: cleanedInventory
+    };
+    const nextComp = computeCharacter(updated);
+    if (remaining.length > 0) {
+      updated.hpCurrent = nextComp.maxHp.total;
+    }
+    updated.resources = mergeAutoResources(updated.resources, getAutoResourcesForCharacter(updated, nextComp));
+    updated.spells = syncSubclassAlwaysPreparedSpells(updated, catalog);
+    onChange(updated);
     if (remaining.length === 0) setShowAddClassBrowser(true);
   };
 
@@ -292,7 +329,13 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
         proficient: true
       }));
     if (toAdd.length > 0) {
-      onChange({ ...character, inventory: [...character.inventory, ...toAdd] });
+      const DEFAULT_FIGHTER_STARTER = new Set(['Chain Mail', 'Longsword', 'Shield']);
+      const keptExisting = character.inventory.filter(
+        (it) => it.compendiumId || !DEFAULT_FIGHTER_STARTER.has(it.name)
+      );
+      const existingIds = new Set(keptExisting.map((it) => it.compendiumId).filter(Boolean));
+      const dedupedNew = toAdd.filter((it) => !it.compendiumId || !existingIds.has(it.compendiumId));
+      onChange({ ...character, inventory: [...keptExisting, ...dedupedNew] });
       setOpenGroups((prev) => ({ ...prev, eqInventory: true }));
     }
   };
@@ -686,9 +729,9 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                     </div>
                   </div>
 
-                  {/* Subclass & Fighting Style */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {entry.level >= (def?.subclassLevel || 3) && (
+                  {/* Subclass */}
+                  {entry.level >= (def?.subclassLevel || 3) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
                           {def?.subclassTitle || 'Subclass'}
@@ -705,26 +748,8 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                           ))}
                         </select>
                       </div>
-                    )}
-                    {['fighter', 'paladin', 'ranger'].some((n) => entry.className.toLowerCase().includes(n)) && (
-                      <div>
-                        <label className="block text-[11px] font-bold uppercase text-[var(--ddb-text-muted)] mb-1">
-                          Fighting Style
-                        </label>
-                        <select
-                          value={entry.fightingStyle || ''}
-                          onChange={(e) => updateClassEntry(entry.id, { fightingStyle: e.target.value || undefined })}
-                          className="w-full px-2.5 py-1.5 rounded border text-xs font-semibold"
-                          style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
-                        >
-                          <option value="">-- Choose Fighting Style --</option>
-                          {FIGHTING_STYLES.map((fs) => (
-                            <option key={fs} value={fs}>{fs}</option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {/* Class Skills */}
                   <div>

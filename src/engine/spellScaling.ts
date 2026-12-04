@@ -250,10 +250,25 @@ export interface UpcastResult {
   ruleSummary?: string;
 }
 
+export function isHealingSpell(spell: Pick<CharacterSpell, 'name' | 'damageType' | 'description'>): boolean {
+  if ((spell.damageType || '').toLowerCase() === 'healing') return true;
+  const n = spell.name.toLowerCase().trim();
+  return /^(cure wounds|healing word|mass cure wounds|mass healing word|prayer of healing|heal|power word heal|regenerate|aura of vitality|healing spirit|goodberry|spare the dying|wither and bloom)\b/.test(n);
+}
+
+export function addsSpellModToHealing(spell: Pick<CharacterSpell, 'name' | 'description'>): boolean {
+  const n = spell.name.toLowerCase().trim();
+  if (/^(cure wounds|healing word|mass cure wounds|mass healing word|prayer of healing)\b/.test(n)) {
+    return true;
+  }
+  return /plus your spellcasting ability modifier/i.test(spell.description || '');
+}
+
 export function computeUpcastEffect(
   spell: CharacterSpell,
   castLevel: number,
-  characterLevel = 1
+  characterLevel = 1,
+  spellcastingMod?: number
 ): UpcastResult {
   // Cantrip automatic tier scaling (Levels 5 / 11 / 17)
   if (spell.level === 0) {
@@ -276,12 +291,20 @@ export function computeUpcastEffect(
   const extraLevels = Math.max(0, effectiveLevel - spell.level);
   const rule = getSpellUpcastRule(spell);
 
+  const appendSpellModIfNeeded = (dice: string | undefined): string | undefined => {
+    if (!dice || spellcastingMod === undefined || spellcastingMod === 0) return dice;
+    if (!isHealingSpell(spell) || !addsSpellModToHealing(spell)) return dice;
+    // Only append if formula does not already include a flat +/- modifier
+    if (/[+-]\s*\d+\s*$/.test(dice.trim())) return dice;
+    return `${dice.trim()}${spellcastingMod >= 0 ? `+${spellcastingMod}` : spellcastingMod}`;
+  };
+
   if (!rule) {
     return {
       castLevel: effectiveLevel,
       extraLevels,
       hasScaling: false,
-      scaledDice: spell.damageDice,
+      scaledDice: appendSpellModIfNeeded(spell.damageDice),
       bonusSummary: extraLevels > 0 ? `Cast using Level ${effectiveLevel} slot` : undefined
     };
   }
@@ -297,6 +320,7 @@ export function computeUpcastEffect(
       (rule.dicePerLevel.flat || 0) * steps
     );
   }
+  scaledDice = appendSpellModIfNeeded(scaledDice);
 
   let bonusSummary: string | undefined;
   if (extraLevels > 0) {

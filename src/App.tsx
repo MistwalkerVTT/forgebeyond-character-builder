@@ -107,6 +107,8 @@ export function App() {
   const [showGameLog, setShowGameLog] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
   const lastLocalSaveAtRef = useRef<number>(0);
+  const latestLocalUpdatedAtRef = useRef<string>('');
+  const pendingSaveCharRef = useRef<CharacterSheetData | null>(null);
 
   const refreshOfflineSummary = useCallback(async () => {
     const summary = await getOfflineSummary();
@@ -198,8 +200,32 @@ export function App() {
     })();
   }, [player, refreshOfflineSummary]);
 
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveCharRef.current;
+    if (pending) {
+      pendingSaveCharRef.current = null;
+      lastLocalSaveAtRef.current = Date.now();
+      saveCharacter(pending)
+        .then(() => {
+          lastLocalSaveAtRef.current = Date.now();
+          setSaving(false);
+          setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          refreshOfflineSummary();
+        })
+        .catch(() => setSaving(false));
+    }
+  }, [refreshOfflineSummary]);
+
   const navigate = (nextView: ViewMode, char?: CharacterSheetData | null) => {
-    if (char !== undefined) setActiveCharacter(char);
+    flushPendingSave();
+    if (char !== undefined) {
+      setActiveCharacter(char);
+      latestLocalUpdatedAtRef.current = char?.updatedAt || '';
+    }
     setView(nextView);
     const id = char ? char.id : activeCharacter?.id;
     const nextUrl = nextView === 'roster' ? '/' : `/${nextView}/${id}`;
@@ -207,15 +233,25 @@ export function App() {
   };
 
   // Subscribe to real-time SSE character updates (syncs phone <-> laptop <-> ?view=dm live)
+  // Keep connection stable across builder <-> sheet switches; only tear down on roster or character switch.
+  const isRosterView = view === 'roster';
   useEffect(() => {
-    if (!activeCharacter?.id || view === 'roster') return;
+    if (!activeCharacter?.id || isRosterView) return;
     return subscribeCharacterLive(activeCharacter.id, (remoteChar) => {
-      // Ignore our own echo within 1.2s of a local save
-      if (Date.now() - lastLocalSaveAtRef.current < 1200) return;
+      // Ignore our own echo within 2.5s of a local save or if a pending save is in-flight
+      if (pendingSaveCharRef.current || Date.now() - lastLocalSaveAtRef.current < 2500) return;
+      if (
+        remoteChar.updatedAt &&
+        latestLocalUpdatedAtRef.current &&
+        remoteChar.updatedAt <= latestLocalUpdatedAtRef.current
+      ) {
+        return;
+      }
+      latestLocalUpdatedAtRef.current = remoteChar.updatedAt || '';
       setActiveCharacter(remoteChar);
       setCharacters((prev) => prev.map((c) => (c.id === remoteChar.id ? remoteChar : c)));
     });
-  }, [activeCharacter?.id, view]);
+  }, [activeCharacter?.id, isRosterView]);
 
   // Subscribe to Shared Campaign Room Game Log over SSE
   useEffect(() => {
@@ -236,20 +272,27 @@ export function App() {
   }, [campaignRoom]);
 
   const handleCharacterChange = (updated: CharacterSheetData, skipUndo = false) => {
-    if (!skipUndo && activeCharacter && activeCharacter.id === updated.id) {
+    const stamped: CharacterSheetData = { ...updated, updatedAt: new Date().toISOString() };
+    if (!skipUndo && activeCharacter && activeCharacter.id === stamped.id) {
       setUndoStack((prev) => [activeCharacter, ...prev].slice(0, 20));
     }
-    setActiveCharacter(updated);
+    lastLocalSaveAtRef.current = Date.now();
+    latestLocalUpdatedAtRef.current = stamped.updatedAt;
+    pendingSaveCharRef.current = stamped;
+    setActiveCharacter(stamped);
     setCharacters((prev) => {
-      const exists = prev.some((c) => c.id === updated.id);
-      return exists ? prev.map((c) => (c.id === updated.id ? updated : c)) : [updated, ...prev];
+      const exists = prev.some((c) => c.id === stamped.id);
+      return exists ? prev.map((c) => (c.id === stamped.id ? stamped : c)) : [stamped, ...prev];
     });
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     setSaving(true);
     saveTimerRef.current = window.setTimeout(async () => {
+      saveTimerRef.current = null;
+      pendingSaveCharRef.current = null;
       lastLocalSaveAtRef.current = Date.now();
-      await saveCharacter(updated);
+      await saveCharacter(stamped);
+      lastLocalSaveAtRef.current = Date.now();
       setSaving(false);
       setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       refreshOfflineSummary();

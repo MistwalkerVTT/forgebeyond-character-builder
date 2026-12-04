@@ -43,6 +43,15 @@ export const BestiaryPickerModal: React.FC<BestiaryPickerModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [preset, setPreset] = useState<FilterPreset>('wildshape');
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
   const [category, setCategory] = useState<ExtraCreature['category']>('wildshape');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 

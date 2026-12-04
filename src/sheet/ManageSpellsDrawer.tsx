@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { ChevronDown, ChevronUp, Search, Sparkles, X } from 'lucide-react';
 import type { CharacterSheetData } from '../types/character';
@@ -41,6 +41,15 @@ export const ManageSpellsDrawer: React.FC<ManageSpellsDrawerProps> = ({
   const [preparedSpellsOpen, setPreparedSpellsOpen] = useState(true);
   const [levelFilterOpen, setLevelFilterOpen] = useState(true);
   const [sourceFilterOpen, setSourceFilterOpen] = useState(true);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   const limits = useMemo(() => getClassSpellLimits(character, computed), [character, computed]);
   const strictRules = character.preferences.usePrerequisites !== false;

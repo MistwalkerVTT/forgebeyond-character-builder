@@ -11,6 +11,17 @@ interface CompendiumBrowserModalProps {
 
 type BrowserTab = 'spells' | 'monsters' | 'items' | 'feats' | 'rules';
 
+const decodeEntities = (text?: string) =>
+  (text || '')
+    .replace(/&mdash;/g, '—')
+    .replace(/&ndash;/g, '–')
+    .replace(/&rsquo;/g, '’')
+    .replace(/&lsquo;/g, '‘')
+    .replace(/&rdquo;/g, '”')
+    .replace(/&ldquo;/g, '“')
+    .replace(/&hellip;/g, '…')
+    .replace(/&nbsp;/g, ' ');
+
 export const CompendiumBrowserModal: React.FC<CompendiumBrowserModalProps> = ({
   open,
   catalog,
@@ -21,6 +32,15 @@ export const CompendiumBrowserModal: React.FC<CompendiumBrowserModalProps> = ({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [monsters, setMonsters] = useState<CompendiumMonster[]>([]);
   const [loadingMonsters, setLoadingMonsters] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open || tab !== 'monsters' || monsters.length > 0) return;
@@ -128,6 +148,7 @@ export const CompendiumBrowserModal: React.FC<CompendiumBrowserModalProps> = ({
                 key={id}
                 onClick={() => {
                   setTab(id);
+                  setSearch('');
                   setExpandedId(null);
                 }}
                 className={`px-3 py-1.5 rounded-lg border text-xs font-bold uppercase cursor-pointer transition ${
@@ -165,6 +186,13 @@ export const CompendiumBrowserModal: React.FC<CompendiumBrowserModalProps> = ({
                   >
                     <div>
                       <span className="font-bold text-sm text-white">{sp.name}</span>{' '}
+                      <span
+                        className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded mr-1 ${
+                          sp.edition === '2024' ? 'bg-sky-500/20 text-sky-300' : 'bg-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {sp.edition || '2014'}
+                      </span>
                       <span className="text-xs text-amber-300">
                         ({sp.level === 0 ? 'Cantrip' : `Lvl ${sp.level}`} {sp.school})
                       </span>
@@ -176,7 +204,7 @@ export const CompendiumBrowserModal: React.FC<CompendiumBrowserModalProps> = ({
                   </button>
                   {exp && (
                     <div className="mt-2 p-3 rounded-lg bg-[#0d1218] border border-slate-800 text-xs text-slate-300 whitespace-pre-line leading-relaxed">
-                      {sp.description}
+                      {decodeEntities(sp.description)}
                     </div>
                   )}
                 </div>

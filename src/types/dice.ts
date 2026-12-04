@@ -5,7 +5,7 @@ export interface DiceRollRequest {
   subtitle?: string;
   formula: string; // e.g. "1d20+7" or "2d6+4"
   mode?: RollMode;
-  rollType?: 'check' | 'save' | 'attack' | 'damage' | 'initiative' | 'deathSave' | 'hitDie' | 'custom';
+  rollType?: 'check' | 'save' | 'attack' | 'damage' | 'healing' | 'initiative' | 'deathSave' | 'hitDie' | 'custom';
   damageType?: string;
   isCrit?: boolean;
   characterName?: string;

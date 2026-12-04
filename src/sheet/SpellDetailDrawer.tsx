@@ -3,11 +3,12 @@ import { Minus, Plus, Sparkles, X } from 'lucide-react';
 import type { CharacterSpell } from '../types/character';
 import type { ComputedSpellcasting } from '../engine/characterCalculator';
 import { formatSigned } from '../engine/characterCalculator';
-import { computeUpcastEffect, getAvailableCastSlotOptions } from '../engine/spellScaling';
+import { computeUpcastEffect, getAvailableCastSlotOptions, isHealingSpell } from '../engine/spellScaling';
 
 interface SpellDetailDrawerProps {
   spell: CharacterSpell | null;
   spellcasting: ComputedSpellcasting;
+  spellcastingMod?: number;
   spellSlotsUsed: Record<number, number>;
   pactSlotsUsed: number;
   characterLevel?: number;
@@ -28,6 +29,7 @@ function ordinal(lvl: number): string {
 export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
   spell,
   spellcasting,
+  spellcastingMod,
   spellSlotsUsed,
   pactSlotsUsed,
   characterLevel = 1,
@@ -42,6 +44,15 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
     if (spell) setCastLevel(spell.level);
   }, [spell?.id]);
 
+  useEffect(() => {
+    if (!spell) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [spell, onClose]);
+
   if (!spell) return null;
 
   const slotOptions = getAvailableCastSlotOptions(
@@ -53,7 +64,8 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
   const minLvl = spell.level;
   const maxLvl = slotOptions.length > 0 ? slotOptions[slotOptions.length - 1].level : spell.level;
   const currentSlot = slotOptions.find((o) => o.level === castLevel);
-  const upcast = computeUpcastEffect(spell, castLevel, characterLevel);
+  const upcast = computeUpcastEffect(spell, castLevel, characterLevel, spellcastingMod);
+  const healing = isHealingSpell(spell);
 
   return (
     <div
@@ -150,9 +162,11 @@ export const SpellDetailDrawer: React.FC<SpellDetailDrawerProps> = ({
                 {upcast.scaledDice && (
                   <button
                     onClick={() => onRollDamage?.(spell, castLevel, upcast.scaledDice!)}
-                    className="ddb-roll-pill px-3 py-1.5 text-xs border-amber-400/70 text-amber-200"
+                    className={`ddb-roll-pill px-3 py-1.5 text-xs ${
+                      healing ? 'border-emerald-400/70 text-emerald-300' : 'border-amber-400/70 text-amber-200'
+                    }`}
                   >
-                    Roll {upcast.scaledDice} {spell.damageType || ''}
+                    {healing ? `Heal ${upcast.scaledDice}` : `Roll ${upcast.scaledDice} ${spell.damageType || ''}`}
                   </button>
                 )}
               </div>
