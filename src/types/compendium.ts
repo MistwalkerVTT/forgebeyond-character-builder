@@ -135,6 +135,46 @@ export interface CompendiumItem {
   source: string;
 }
 
+export interface CompendiumMonster {
+  id: string;
+  name: string;
+  cr: number;
+  crLabel: string;
+  size: string;
+  type: string;
+  alignment?: string;
+  ac: number;
+  acNotes?: string;
+  hp: number;
+  hitDice?: string;
+  speed: string;
+  walkSpeed?: number;
+  swimSpeed?: number;
+  flySpeed?: number;
+  climbSpeed?: number;
+  burrowSpeed?: number;
+  abilities: Record<AbilityKey, number>;
+  senses?: string;
+  languages?: string;
+  resistances?: string[];
+  immunities?: string[];
+  traits?: { name: string; description: string }[];
+  actions?: { name: string; description: string }[];
+  avatarUrl?: string;
+  edition: '2024' | '2014';
+  source: string;
+  isLegacy?: boolean;
+}
+
+export interface CompendiumRule {
+  id: string;
+  category: 'condition' | 'action' | 'weaponProperty' | 'rule';
+  name: string;
+  snippet?: string;
+  description: string;
+  source: string;
+}
+
 export interface CompendiumCatalog {
   syncedAt: string | null;
   cobaltConnected: boolean;
@@ -145,6 +185,8 @@ export interface CompendiumCatalog {
     feats: number;
     spells: number;
     items: number;
+    monsters?: number;
+    rules?: number;
   };
   species: CompendiumSpecies[];
   classes: CompendiumClass[];
@@ -152,4 +194,6 @@ export interface CompendiumCatalog {
   feats: CompendiumFeat[];
   spells: CompendiumSpell[];
   items: CompendiumItem[];
+  monsters?: CompendiumMonster[];
+  rules?: CompendiumRule[];
 }

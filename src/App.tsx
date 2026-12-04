@@ -8,6 +8,7 @@ import { evaluateDiceRoll } from './engine/diceEngine';
 import {
   completeGoogleRedirectIfNeeded,
   fetchAndCacheCompendium,
+  fetchAndCacheMonsters,
   listCharacters,
   loadCachedCompendium,
   loadCharacterById,
@@ -100,6 +101,10 @@ export function App() {
     if (fresh) {
       setCatalog(fresh);
     }
+    // Also warm the offline Bestiary cache in the background
+    fetchAndCacheMonsters()
+      .then(() => refreshOfflineSummary())
+      .catch(() => {});
     await refreshOfflineSummary();
   }, [refreshOfflineSummary]);
 

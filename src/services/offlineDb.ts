@@ -1,5 +1,5 @@
 import type { CharacterSheetData } from '../types/character';
-import type { CompendiumCatalog } from '../types/compendium';
+import type { CompendiumCatalog, CompendiumMonster } from '../types/compendium';
 
 const DB_NAME = 'forgebeyond_offline_v1';
 const DB_VERSION = 1;
@@ -26,6 +26,7 @@ export interface OfflineSummary {
   pendingCount: number;
   compendiumCachedAt: string | null;
   compendiumCounts: CompendiumCatalog['counts'];
+  monstersCachedCount: number;
 }
 
 const EMPTY_COUNTS: CompendiumCatalog['counts'] = {
@@ -34,7 +35,9 @@ const EMPTY_COUNTS: CompendiumCatalog['counts'] = {
   backgrounds: 0,
   feats: 0,
   spells: 0,
-  items: 0
+  items: 0,
+  monsters: 0,
+  rules: 0
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -207,6 +210,36 @@ export async function idbRemovePendingOp(id: string): Promise<void> {
   } catch {}
 }
 
+export async function idbSaveMonsters(monsters: CompendiumMonster[]): Promise<string> {
+  const cachedAt = new Date().toISOString();
+  const db = await openDb();
+  if (!db) return cachedAt;
+  try {
+    await txPromise(db, STORE_COMPENDIUM, 'readwrite', (s) =>
+      s.put({ key: 'monsters', monsters, cachedAt })
+    );
+  } catch (err) {
+    console.warn('[OfflineDB] Failed to cache monsters:', err);
+  }
+  return cachedAt;
+}
+
+export async function idbLoadMonsters(): Promise<CompendiumMonster[]> {
+  const db = await openDb();
+  if (!db) return [];
+  try {
+    const rec = await txPromise<{ key: string; monsters?: CompendiumMonster[] } | undefined>(
+      db,
+      STORE_COMPENDIUM,
+      'readonly',
+      (s) => s.get('monsters')
+    );
+    return rec?.monsters ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export async function getOfflineSummary(): Promise<OfflineSummary> {
   const db = await openDb();
   if (!db) {
@@ -215,20 +248,28 @@ export async function getOfflineSummary(): Promise<OfflineSummary> {
       characterCount: 0,
       pendingCount: 0,
       compendiumCachedAt: null,
-      compendiumCounts: { ...EMPTY_COUNTS }
+      compendiumCounts: { ...EMPTY_COUNTS },
+      monstersCachedCount: 0
     };
   }
-  const [chars, pending, comp] = await Promise.all([
+  const [chars, pending, comp, monsters] = await Promise.all([
     idbGetAllCharacters(),
     idbGetAllPendingOps(),
-    idbLoadCompendium()
+    idbLoadCompendium(),
+    idbLoadMonsters()
   ]);
+  const counts = comp?.catalog?.counts ?? { ...EMPTY_COUNTS };
   return {
     supported: true,
     characterCount: chars.length,
     pendingCount: pending.length,
     compendiumCachedAt: comp?.cachedAt ?? null,
-    compendiumCounts: comp?.catalog?.counts ?? { ...EMPTY_COUNTS }
+    compendiumCounts: {
+      ...counts,
+      monsters: monsters.length || counts.monsters || 0,
+      rules: comp?.catalog?.rules?.length ?? counts.rules ?? 0
+    },
+    monstersCachedCount: monsters.length
   };
 }
 
@@ -237,12 +278,18 @@ export async function buildOfflineBackupPayload(): Promise<{
   app: string;
   characters: CharacterSheetData[];
   compendium: CompendiumCatalog | null;
+  monsters: CompendiumMonster[];
 }> {
-  const [characters, comp] = await Promise.all([idbGetAllCharacters(), idbLoadCompendium()]);
+  const [characters, comp, monsters] = await Promise.all([
+    idbGetAllCharacters(),
+    idbLoadCompendium(),
+    idbLoadMonsters()
+  ]);
   return {
     exportedAt: new Date().toISOString(),
     app: 'forgebeyond',
     characters,
-    compendium: comp?.catalog ?? null
+    compendium: comp?.catalog ?? null,
+    monsters
   };
 }

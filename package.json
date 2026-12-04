@@ -9,7 +9,8 @@
     "build:web": "vite build",
     "build": "vite build && esbuild server/index.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist-server/server.cjs",
     "start": "node dist-server/server.cjs",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "archive:ddb": "tsx scripts/archiveDdbReserve.ts"
   },
   "dependencies": {
     "@3d-dice/dice-box": "^1.1.4",

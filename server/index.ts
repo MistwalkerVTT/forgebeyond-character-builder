@@ -66,7 +66,42 @@ app.get('/api/cobalt/status', (_req, res) => {
 });
 
 app.get('/api/compendium', (_req, res) => {
-  res.json(getCachedCatalog());
+  const cat = getCachedCatalog();
+  // Serve core character-builder catalog cleanly while exposing monsters/rules counts;
+  // full Bestiary is served via /api/monsters so initial boot stays fast.
+  res.json({
+    ...cat,
+    monsters: undefined,
+    counts: {
+      ...cat.counts,
+      monsters: cat.monsters?.length ?? cat.counts.monsters ?? 0,
+      rules: cat.rules?.length ?? cat.counts.rules ?? 0
+    }
+  });
+});
+
+app.get('/api/monsters', (req, res) => {
+  const cat = getCachedCatalog();
+  let list = cat.monsters || [];
+  const typeQ = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '';
+  const searchQ = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+  const maxCrRaw = typeof req.query.maxCr === 'string' ? parseFloat(req.query.maxCr) : NaN;
+
+  if (typeQ && typeQ !== 'all') {
+    list = list.filter((m) => m.type.toLowerCase().includes(typeQ));
+  }
+  if (!Number.isNaN(maxCrRaw)) {
+    list = list.filter((m) => m.cr <= maxCrRaw);
+  }
+  if (searchQ) {
+    list = list.filter((m) => m.name.toLowerCase().includes(searchQ) || m.type.toLowerCase().includes(searchQ));
+  }
+  res.json({ total: list.length, monsters: list });
+});
+
+app.get('/api/rules', (_req, res) => {
+  const cat = getCachedCatalog();
+  res.json({ total: cat.rules?.length ?? 0, rules: cat.rules || [] });
 });
 
 app.post('/api/cobalt/sync', async (req, res) => {

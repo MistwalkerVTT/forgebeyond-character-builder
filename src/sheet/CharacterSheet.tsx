@@ -19,6 +19,7 @@ import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
 import { ManageSpellsDrawer } from './ManageSpellsDrawer';
 import { SpellDetailDrawer } from './SpellDetailDrawer';
+import { BestiaryPickerModal } from './BestiaryPickerModal';
 import { RestModal } from './RestModal';
 import { PortraitUploader } from '../components/PortraitUploader';
 import {
@@ -103,6 +104,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   const [newResMax, setNewResMax] = useState(1);
   const [newResReset, setNewResReset] = useState<'short' | 'long'>('short');
   const [showAddExtra, setShowAddExtra] = useState(false);
+  const [bestiaryPickerOpen, setBestiaryPickerOpen] = useState(false);
   const [newExtraName, setNewExtraName] = useState('');
   const [newExtraCat, setNewExtraCat] = useState<'familiar' | 'wildshape' | 'mount' | 'companion' | 'sidekick'>('familiar');
   const [showAddMod, setShowAddMod] = useState(false);
@@ -2168,12 +2170,20 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                   <span className="text-xs font-bold uppercase text-[var(--ddb-red)] flex items-center gap-1.5">
                     <BookOpen className="w-3.5 h-3.5" /> Familiars, Wild Shapes, Mounts & Companions
                   </span>
-                  <button
-                    onClick={() => setShowAddExtra((v) => !v)}
-                    className="px-2.5 py-1 rounded bg-[var(--ddb-red)] text-white text-[11px] font-bold uppercase cursor-pointer"
-                  >
-                    + Add Extra
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setBestiaryPickerOpen(true)}
+                      className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold uppercase cursor-pointer"
+                    >
+                      + Bestiary{catalog.counts.monsters ? ` (${catalog.counts.monsters.toLocaleString()})` : ''}
+                    </button>
+                    <button
+                      onClick={() => setShowAddExtra((v) => !v)}
+                      className="px-2.5 py-1 rounded bg-[var(--ddb-red)] text-white text-[11px] font-bold uppercase cursor-pointer"
+                    >
+                      + Custom
+                    </button>
+                  </div>
                 </div>
 
                 {showAddExtra && (
@@ -2363,6 +2373,15 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           })
         }
         onClose={() => setActiveSpellDrawer(null)}
+      />
+
+      {/* Offline Bestiary Picker (Wild Shape / Polymorph / Companions) */}
+      <BestiaryPickerModal
+        open={bestiaryPickerOpen}
+        character={character}
+        totalLevel={computed.totalLevel}
+        onAddExtra={(extra) => onChange({ ...character, extras: [...character.extras, extra] })}
+        onClose={() => setBestiaryPickerOpen(false)}
       />
 
       {/* Short / Long Rest Modal */}

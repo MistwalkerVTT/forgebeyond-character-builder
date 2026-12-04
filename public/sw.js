@@ -55,8 +55,13 @@ self.addEventListener('fetch', (event) => {
   // Only handle same-origin requests beyond fonts
   if (url.origin !== self.location.origin) return;
 
-  // API GET requests (/api/compendium, /api/characters*): Network-first with cache fallback
-  if (url.pathname.startsWith('/api/compendium') || url.pathname.startsWith('/api/characters')) {
+  // API GET requests (/api/compendium, /api/monsters, /api/rules, /api/characters*): Network-first with cache fallback
+  if (
+    url.pathname.startsWith('/api/compendium') ||
+    url.pathname.startsWith('/api/monsters') ||
+    url.pathname.startsWith('/api/rules') ||
+    url.pathname.startsWith('/api/characters')
+  ) {
     event.respondWith(
       caches.open(API_CACHE).then(async (cache) => {
         try {

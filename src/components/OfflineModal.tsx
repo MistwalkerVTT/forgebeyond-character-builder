@@ -155,15 +155,17 @@ export const OfflineModal: React.FC<OfflineModalProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 text-center">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
               {[
                 { label: 'Characters', val: summary?.characterCount ?? 0 },
                 { label: 'Spells', val: counts?.spells ?? 0 },
                 { label: 'Items', val: counts?.items ?? 0 },
+                { label: 'Monsters', val: summary?.monstersCachedCount || counts?.monsters || 0 },
                 { label: 'Species', val: counts?.species ?? 0 },
                 { label: 'Classes', val: counts?.classes ?? 0 },
                 { label: 'Backgrounds', val: counts?.backgrounds ?? 0 },
                 { label: 'Feats', val: counts?.feats ?? 0 },
+                { label: 'Rules', val: counts?.rules ?? 0 },
                 { label: 'Pending Sync', val: summary?.pendingCount ?? 0 }
               ].map((stat) => (
                 <div

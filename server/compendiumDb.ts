@@ -8,18 +8,34 @@ import type {
   CompendiumClass,
   CompendiumFeat,
   CompendiumItem,
+  CompendiumMonster,
+  CompendiumRule,
   CompendiumSpecies,
   CompendiumSpell,
   CompendiumSubclass
 } from '../src/types/compendium';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const SQLITE_PATH = path.join(DATA_DIR, 'compendium.sqlite');
-const SNAPSHOT_GZ_PATH = path.join(DATA_DIR, 'compendium_snapshot.json.gz');
+function resolveDataDir(): string {
+  const custom = (process.env.OFFLINE_RESERVE_DIR || '').trim();
+  if (custom) return path.resolve(custom);
+  return path.resolve(process.cwd(), 'data');
+}
 
-function ensureDataDir() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+export function getReservePaths(overrideDir?: string) {
+  const dataDir = overrideDir ? path.resolve(overrideDir) : resolveDataDir();
+  return {
+    dataDir,
+    rawDir: path.join(dataDir, 'raw'),
+    sqlitePath: path.join(dataDir, 'reserve.sqlite'),
+    legacySqlitePath: path.join(dataDir, 'compendium.sqlite'),
+    snapshotGzPath: path.join(dataDir, 'compendium_snapshot.json.gz'),
+    manifestPath: path.join(dataDir, 'MANIFEST.json')
+  };
+}
+
+function ensureDir(dir: string) {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
 }
 
@@ -33,13 +49,20 @@ try {
   DatabaseSyncCtor = null;
 }
 
-let dbInstance: any = null;
+const dbCache = new Map<string, any>();
 
-function getDb(): any | null {
+function getDb(overrideDir?: string): any | null {
   if (!DatabaseSyncCtor) return null;
-  if (dbInstance) return dbInstance;
-  ensureDataDir();
-  const db = new DatabaseSyncCtor(SQLITE_PATH);
+  const paths = getReservePaths(overrideDir);
+  const targetPath =
+    fs.existsSync(paths.sqlitePath) || !fs.existsSync(paths.legacySqlitePath)
+      ? paths.sqlitePath
+      : paths.legacySqlitePath;
+
+  if (dbCache.has(targetPath)) return dbCache.get(targetPath);
+
+  ensureDir(paths.dataDir);
+  const db = new DatabaseSyncCtor(targetPath);
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (
       key TEXT PRIMARY KEY,
@@ -96,16 +119,48 @@ function getDb(): any | null {
       source TEXT,
       data_json TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS monsters (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      cr REAL,
+      type TEXT,
+      size TEXT,
+      edition TEXT,
+      source TEXT,
+      data_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS rules (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL,
+      name TEXT NOT NULL,
+      source TEXT,
+      data_json TEXT NOT NULL
+    );
   `);
-  dbInstance = db;
+  dbCache.set(targetPath, db);
   return db;
 }
 
-export function saveCatalogToOfflineDb(catalog: CompendiumCatalog): void {
-  ensureDataDir();
+/**
+ * Save raw unmodified D&D Beyond JSON payloads into <reserveDir>/raw/<category>.json.gz
+ * for zero-data-loss archival.
+ */
+export function saveRawArchive(category: string, payload: unknown, overrideDir?: string): { path: string; bytes: number } {
+  const paths = getReservePaths(overrideDir);
+  ensureDir(paths.rawDir);
+  const safeName = category.replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const outPath = path.join(paths.rawDir, `${safeName}.json.gz`);
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), 'utf-8'));
+  fs.writeFileSync(outPath, gz);
+  return { path: outPath, bytes: gz.length };
+}
 
-  // 1. Merge-only upsert into SQLite (never wipes previously harvested records)
-  const db = getDb();
+export function saveCatalogToOfflineDb(catalog: CompendiumCatalog, overrideDir?: string): void {
+  const paths = getReservePaths(overrideDir);
+  ensureDir(paths.dataDir);
+
+  // 1. Merge-only upsert into SQLite (NEVER deletes previously harvested records)
+  const db = getDb(overrideDir);
   if (db) {
     db.exec('BEGIN TRANSACTION');
     try {
@@ -114,13 +169,13 @@ export function saveCatalogToOfflineDb(catalog: CompendiumCatalog): void {
       upsertMeta.run('cobaltConnected', String(Boolean(catalog.cobaltConnected)));
 
       const upsertSpecies = db.prepare('INSERT OR REPLACE INTO species (id, name, edition, source, data_json) VALUES (?, ?, ?, ?, ?)');
-      for (const s of catalog.species) {
+      for (const s of catalog.species || []) {
         upsertSpecies.run(s.id, s.name, s.edition || '2024', s.source || '', JSON.stringify(s));
       }
 
       const upsertClass = db.prepare('INSERT OR REPLACE INTO classes (id, name, edition, source, data_json) VALUES (?, ?, ?, ?, ?)');
       const upsertSub = db.prepare('INSERT OR REPLACE INTO subclasses (id, class_id, name, edition, source, data_json) VALUES (?, ?, ?, ?, ?, ?)');
-      for (const c of catalog.classes) {
+      for (const c of catalog.classes || []) {
         upsertClass.run(c.id, c.name, c.edition || '2024', c.source || '', JSON.stringify(c));
         for (const sc of c.subclasses || []) {
           upsertSub.run(sc.id, c.id, sc.name, sc.edition || c.edition || '2024', sc.source || '', JSON.stringify(sc));
@@ -128,23 +183,46 @@ export function saveCatalogToOfflineDb(catalog: CompendiumCatalog): void {
       }
 
       const upsertBg = db.prepare('INSERT OR REPLACE INTO backgrounds (id, name, edition, source, data_json) VALUES (?, ?, ?, ?, ?)');
-      for (const b of catalog.backgrounds) {
+      for (const b of catalog.backgrounds || []) {
         upsertBg.run(b.id, b.name, b.edition || '2024', b.source || '', JSON.stringify(b));
       }
 
       const upsertFeat = db.prepare('INSERT OR REPLACE INTO feats (id, name, edition, source, data_json) VALUES (?, ?, ?, ?, ?)');
-      for (const f of catalog.feats) {
+      for (const f of catalog.feats || []) {
         upsertFeat.run(f.id, f.name, f.edition || '2024', f.source || '', JSON.stringify(f));
       }
 
       const upsertSpell = db.prepare('INSERT OR REPLACE INTO spells (id, name, level, edition, source, data_json) VALUES (?, ?, ?, ?, ?, ?)');
-      for (const sp of catalog.spells) {
+      for (const sp of catalog.spells || []) {
         upsertSpell.run(sp.id, sp.name, sp.level ?? 0, sp.edition || '2024', sp.source || '', JSON.stringify(sp));
       }
 
       const upsertItem = db.prepare('INSERT OR REPLACE INTO items (id, name, category, source, data_json) VALUES (?, ?, ?, ?, ?)');
-      for (const it of catalog.items) {
+      for (const it of catalog.items || []) {
         upsertItem.run(it.id, it.name, it.category || 'gear', it.source || '', JSON.stringify(it));
+      }
+
+      const upsertMonster = db.prepare(
+        'INSERT OR REPLACE INTO monsters (id, name, cr, type, size, edition, source, data_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      );
+      for (const m of catalog.monsters || []) {
+        upsertMonster.run(
+          m.id,
+          m.name,
+          typeof m.cr === 'number' ? m.cr : 0,
+          m.type || 'Unknown',
+          m.size || 'Medium',
+          m.edition || '2014',
+          m.source || 'D&D Beyond',
+          JSON.stringify(m)
+        );
+      }
+
+      const upsertRule = db.prepare(
+        'INSERT OR REPLACE INTO rules (id, category, name, source, data_json) VALUES (?, ?, ?, ?, ?)'
+      );
+      for (const r of catalog.rules || []) {
+        upsertRule.run(r.id, r.category || 'rule', r.name, r.source || 'D&D Beyond', JSON.stringify(r));
       }
 
       db.exec('COMMIT');
@@ -154,15 +232,17 @@ export function saveCatalogToOfflineDb(catalog: CompendiumCatalog): void {
     }
   }
 
-  // 2. Also write compressed gzipped snapshot for fast private cloud backup & fallback
-  const merged = loadCatalogFromOfflineDb() || catalog;
+  // 2. Write compressed gzipped snapshot (merged state) for fast private cloud backup & fallback
+  const merged = loadCatalogFromOfflineDb(overrideDir) || catalog;
   const gz = zlib.gzipSync(Buffer.from(JSON.stringify(merged), 'utf-8'));
-  fs.writeFileSync(SNAPSHOT_GZ_PATH, gz);
+  fs.writeFileSync(paths.snapshotGzPath, gz);
 }
 
-export function loadCatalogFromOfflineDb(): CompendiumCatalog | null {
+export function loadCatalogFromOfflineDb(overrideDir?: string): CompendiumCatalog | null {
+  const paths = getReservePaths(overrideDir);
+
   // 1. Prefer SQLite offline DB
-  const db = getDb();
+  const db = getDb(overrideDir);
   if (db) {
     try {
       const metaRows = db.prepare('SELECT key, value FROM meta').all() as { key: string; value: string }[];
@@ -189,9 +269,14 @@ export function loadCatalogFromOfflineDb(): CompendiumCatalog | null {
       const items = (db.prepare('SELECT data_json FROM items ORDER BY name ASC').all() as { data_json: string }[]).map(
         (r) => JSON.parse(r.data_json) as CompendiumItem
       );
+      const monsters = (db.prepare('SELECT data_json FROM monsters ORDER BY cr ASC, name ASC').all() as { data_json: string }[]).map(
+        (r) => JSON.parse(r.data_json) as CompendiumMonster
+      );
+      const rules = (db.prepare('SELECT data_json FROM rules ORDER BY category ASC, name ASC').all() as { data_json: string }[]).map(
+        (r) => JSON.parse(r.data_json) as CompendiumRule
+      );
 
-      if (classes.length > 0 || items.length > 0) {
-        // Attach harvested subclasses to their parent classes
+      if (classes.length > 0 || items.length > 0 || monsters.length > 0) {
         const subsByClass = new Map<string, CompendiumSubclass[]>();
         for (const sc of subclasses) {
           const arr = subsByClass.get(sc.classId) || [];
@@ -218,14 +303,18 @@ export function loadCatalogFromOfflineDb(): CompendiumCatalog | null {
             backgrounds: backgrounds.length,
             feats: feats.length,
             spells: spells.length,
-            items: items.length
+            items: items.length,
+            monsters: monsters.length,
+            rules: rules.length
           },
           species,
           classes: hydratedClasses,
           backgrounds,
           feats,
           spells,
-          items
+          items,
+          monsters,
+          rules
         };
       }
     } catch (err) {
@@ -234,9 +323,9 @@ export function loadCatalogFromOfflineDb(): CompendiumCatalog | null {
   }
 
   // 2. Fallback to local gzipped snapshot
-  if (fs.existsSync(SNAPSHOT_GZ_PATH)) {
+  if (fs.existsSync(paths.snapshotGzPath)) {
     try {
-      const raw = zlib.gunzipSync(fs.readFileSync(SNAPSHOT_GZ_PATH)).toString('utf-8');
+      const raw = zlib.gunzipSync(fs.readFileSync(paths.snapshotGzPath)).toString('utf-8');
       return JSON.parse(raw) as CompendiumCatalog;
     } catch (err) {
       console.warn('[CompendiumDB] Gzip snapshot read error:', err);
@@ -264,9 +353,10 @@ export function hasPrivateCloudStore(): boolean {
   return Boolean(getPrivateCloudConfig());
 }
 
-export async function pushSnapshotToPrivateCloud(): Promise<boolean> {
+export async function pushSnapshotToPrivateCloud(overrideDir?: string): Promise<boolean> {
   const cfg = getPrivateCloudConfig();
-  if (!cfg || !fs.existsSync(SNAPSHOT_GZ_PATH)) return false;
+  const paths = getReservePaths(overrideDir);
+  if (!cfg || !fs.existsSync(paths.snapshotGzPath)) return false;
 
   const apiUrl = `https://api.github.com/repos/${cfg.repo}/contents/compendium_snapshot.json.gz`;
   const headers = {
@@ -284,12 +374,12 @@ export async function pushSnapshotToPrivateCloud(): Promise<boolean> {
       sha = existing?.sha;
     }
 
-    const contentBase64 = fs.readFileSync(SNAPSHOT_GZ_PATH).toString('base64');
+    const contentBase64 = fs.readFileSync(paths.snapshotGzPath).toString('base64');
     const putRes = await fetch(apiUrl, {
       method: 'PUT',
       headers,
       body: JSON.stringify({
-        message: `Update private offline compendium snapshot (${new Date().toISOString()})`,
+        message: `Update private offline compendium reserve (${new Date().toISOString()})`,
         content: contentBase64,
         ...(sha ? { sha } : {})
       })
@@ -299,7 +389,7 @@ export async function pushSnapshotToPrivateCloud(): Promise<boolean> {
       console.warn('[PrivateCloudStore] Push failed:', putRes.status, await putRes.text());
       return false;
     }
-    console.log('[PrivateCloudStore] Pushed gzipped compendium snapshot to private storage.');
+    console.log('[PrivateCloudStore] Pushed gzipped compendium reserve to private storage.');
     return true;
   } catch (err) {
     console.warn('[PrivateCloudStore] Push error:', err);
@@ -307,7 +397,7 @@ export async function pushSnapshotToPrivateCloud(): Promise<boolean> {
   }
 }
 
-export async function hydrateFromPrivateCloud(): Promise<CompendiumCatalog | null> {
+export async function hydrateFromPrivateCloud(overrideDir?: string): Promise<CompendiumCatalog | null> {
   const cfg = getPrivateCloudConfig();
   if (!cfg) return null;
 
@@ -327,9 +417,9 @@ export async function hydrateFromPrivateCloud(): Promise<CompendiumCatalog | nul
     const buf = Buffer.from(await res.arrayBuffer());
     const jsonText = zlib.gunzipSync(buf).toString('utf-8');
     const catalog = JSON.parse(jsonText) as CompendiumCatalog;
-    saveCatalogToOfflineDb(catalog);
+    saveCatalogToOfflineDb(catalog, overrideDir);
     console.log(
-      `[PrivateCloudStore] Hydrated offline SQLite DB from private cloud: ${catalog.counts.species} species, ${catalog.counts.classes} classes, ${catalog.counts.backgrounds} backgrounds, ${catalog.counts.feats} feats, ${catalog.counts.spells} spells, ${catalog.counts.items} items.`
+      `[PrivateCloudStore] Hydrated offline SQLite DB from private cloud: ${catalog.counts.species} species, ${catalog.counts.classes} classes, ${catalog.counts.backgrounds} backgrounds, ${catalog.counts.feats} feats, ${catalog.counts.spells} spells, ${catalog.counts.items} items, ${catalog.counts.monsters ?? catalog.monsters?.length ?? 0} monsters, ${catalog.counts.rules ?? catalog.rules?.length ?? 0} rules.`
     );
     return catalog;
   } catch (err) {
@@ -338,12 +428,15 @@ export async function hydrateFromPrivateCloud(): Promise<CompendiumCatalog | nul
   }
 }
 
-export function getOfflineDbDiagnostics() {
+export function getOfflineDbDiagnostics(overrideDir?: string) {
+  const paths = getReservePaths(overrideDir);
+  const sqliteFile = fs.existsSync(paths.sqlitePath) ? paths.sqlitePath : paths.legacySqlitePath;
   return {
+    reserveDir: paths.dataDir,
     sqliteSupported: Boolean(DatabaseSyncCtor),
-    sqliteExists: fs.existsSync(SQLITE_PATH),
-    snapshotExists: fs.existsSync(SNAPSHOT_GZ_PATH),
+    sqliteExists: fs.existsSync(sqliteFile),
+    snapshotExists: fs.existsSync(paths.snapshotGzPath),
     privateCloudConfigured: hasPrivateCloudStore(),
-    sqliteSizeBytes: fs.existsSync(SQLITE_PATH) ? fs.statSync(SQLITE_PATH).size : 0
+    sqliteSizeBytes: fs.existsSync(sqliteFile) ? fs.statSync(sqliteFile).size : 0
   };
 }

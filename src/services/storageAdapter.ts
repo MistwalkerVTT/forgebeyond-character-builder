@@ -9,7 +9,7 @@ import {
   onAuthStateChanged
 } from 'firebase/auth';
 import type { CharacterSheetData } from '../types/character';
-import type { CompendiumCatalog } from '../types/compendium';
+import type { CompendiumCatalog, CompendiumMonster } from '../types/compendium';
 import {
   idbDeleteCharacter,
   idbGetAllCharacters,
@@ -17,11 +17,13 @@ import {
   idbGetCharacter,
   idbGetPendingOp,
   idbLoadCompendium,
+  idbLoadMonsters,
   idbPutAllCharacters,
   idbPutCharacter,
   idbQueuePendingOp,
   idbRemovePendingOp,
-  idbSaveCompendium
+  idbSaveCompendium,
+  idbSaveMonsters
 } from './offlineDb';
 
 export interface PlayerIdentity {
@@ -438,4 +440,23 @@ export async function fetchAndCacheCompendium(): Promise<CompendiumCatalog | nul
     }
   } catch {}
   return loadCachedCompendium();
+}
+
+export async function loadCachedMonsters(): Promise<CompendiumMonster[]> {
+  return idbLoadMonsters();
+}
+
+export async function fetchAndCacheMonsters(): Promise<CompendiumMonster[]> {
+  try {
+    const res = await fetch('/api/monsters');
+    if (res.ok) {
+      const data = await res.json();
+      const monsters: CompendiumMonster[] = Array.isArray(data?.monsters) ? data.monsters : [];
+      if (monsters.length > 0) {
+        await idbSaveMonsters(monsters);
+        return monsters;
+      }
+    }
+  } catch {}
+  return idbLoadMonsters();
 }

@@ -5,6 +5,8 @@ import type {
   CompendiumClass,
   CompendiumFeat,
   CompendiumItem,
+  CompendiumMonster,
+  CompendiumRule,
   CompendiumSpecies,
   CompendiumSpell,
   CompendiumSubclass
@@ -22,7 +24,8 @@ import {
   hydrateFromPrivateCloud,
   loadCatalogFromOfflineDb,
   pushSnapshotToPrivateCloud,
-  saveCatalogToOfflineDb
+  saveCatalogToOfflineDb,
+  saveRawArchive
 } from './compendiumDb';
 
 const ABILITY_ID_MAP: Record<number, AbilityKey> = {
@@ -464,6 +467,196 @@ function normalizeItems(rawList: any[]): CompendiumItem[] {
   return out;
 }
 
+function formatCrLabel(cr: number): string {
+  if (cr === 0.125) return '1/8';
+  if (cr === 0.25) return '1/4';
+  if (cr === 0.5) return '1/2';
+  return String(cr);
+}
+
+function splitHtmlSections(html?: string | null): { name: string; description: string }[] {
+  if (!html) return [];
+  const text = stripHtml(html);
+  if (!text) return [];
+  const blocks = text.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+  return blocks.map((block) => {
+    const m = block.match(/^([^.]{2,60})\.\s+([\s\S]+)$/);
+    if (m) return { name: m[1].trim(), description: m[2].trim() };
+    return { name: 'Feature', description: block };
+  });
+}
+
+function normalizeMonsters(rawList: any[], ddbConfig: any): CompendiumMonster[] {
+  const sizeMap = new Map<number, string>([
+    [2, 'Tiny'],
+    [3, 'Small'],
+    [4, 'Medium'],
+    [5, 'Large'],
+    [6, 'Huge'],
+    [7, 'Gargantuan']
+  ]);
+  const typeMap = new Map<number, string>(
+    (Array.isArray(ddbConfig?.monsterTypes) ? ddbConfig.monsterTypes : []).map((t: any) => [Number(t.id), String(t.name)])
+  );
+  const alignMap = new Map<number, string>(
+    (Array.isArray(ddbConfig?.alignments) ? ddbConfig.alignments : []).map((a: any) => [Number(a.id), String(a.name)])
+  );
+  const crMap = new Map<number, number>(
+    (Array.isArray(ddbConfig?.challengeRatings) ? ddbConfig.challengeRatings : []).map((c: any) => [Number(c.id), Number(c.value)])
+  );
+
+  const out: CompendiumMonster[] = [];
+  const seen = new Set<string>();
+  for (const m of rawList) {
+    if (!m?.name || !m?.id) continue;
+    const id = `ddb-monster-${m.id}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const cr = crMap.get(Number(m.challengeRatingId)) ?? 0;
+    const statsArr: any[] = Array.isArray(m.stats) ? m.stats : [];
+    const statVal = (statId: number) => Number(statsArr.find((s) => s.statId === statId)?.value ?? 10);
+
+    const movements: any[] = Array.isArray(m.movements) ? m.movements : [];
+    const getMove = (mid: number) => movements.find((mv) => mv.movementId === mid)?.speed as number | undefined;
+    const walkSpeed = getMove(1);
+    const burrowSpeed = getMove(2);
+    const climbSpeed = getMove(3);
+    const flySpeed = getMove(4);
+    const swimSpeed = getMove(5);
+    const speedParts: string[] = [];
+    if (walkSpeed) speedParts.push(`${walkSpeed} ft.`);
+    if (swimSpeed) speedParts.push(`swim ${swimSpeed} ft.`);
+    if (flySpeed) speedParts.push(`fly ${flySpeed} ft.`);
+    if (climbSpeed) speedParts.push(`climb ${climbSpeed} ft.`);
+    if (burrowSpeed) speedParts.push(`burrow ${burrowSpeed} ft.`);
+
+    const edition = detectEdition(m);
+    out.push({
+      id,
+      name: String(m.name).trim(),
+      cr,
+      crLabel: formatCrLabel(cr),
+      size: sizeMap.get(Number(m.sizeId)) || 'Medium',
+      type: typeMap.get(Number(m.typeId)) || 'Monster',
+      alignment: alignMap.get(Number(m.alignmentId)),
+      ac: typeof m.armorClass === 'number' ? m.armorClass : 10,
+      acNotes: typeof m.armorClassDescription === 'string' ? m.armorClassDescription.trim() || undefined : undefined,
+      hp: typeof m.averageHitPoints === 'number' ? m.averageHitPoints : 1,
+      hitDice: m.hitPointDice?.diceString || undefined,
+      speed: speedParts.join(', ') || '30 ft.',
+      walkSpeed,
+      swimSpeed,
+      flySpeed,
+      climbSpeed,
+      burrowSpeed,
+      abilities: {
+        str: statVal(1),
+        dex: statVal(2),
+        con: statVal(3),
+        int: statVal(4),
+        wis: statVal(5),
+        cha: statVal(6)
+      },
+      senses: stripHtml(m.sensesHtml) || undefined,
+      languages: stripHtml(m.languageDescription || m.languageNote) || undefined,
+      traits: splitHtmlSections(m.specialTraitsDescription),
+      actions: splitHtmlSections(m.actionsDescription),
+      avatarUrl: m.avatarUrl || m.basicAvatarUrl || undefined,
+      edition,
+      source: edition === '2024' ? 'D&D Beyond (2024)' : 'D&D Beyond (2014)',
+      isLegacy: m.isLegacy === true
+    });
+  }
+  return out.sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name));
+}
+
+function normalizeRulesFromConfig(ddbConfig: any): CompendiumRule[] {
+  const out: CompendiumRule[] = [];
+  if (Array.isArray(ddbConfig?.conditions)) {
+    for (const c of ddbConfig.conditions) {
+      if (!c?.name) continue;
+      out.push({
+        id: `ddb-cond-${c.id || c.name.toLowerCase().replace(/\W+/g, '-')}`,
+        category: 'condition',
+        name: String(c.name),
+        description: stripHtml(c.description || ''),
+        source: 'D&D Beyond Core Rules'
+      });
+    }
+  }
+  if (Array.isArray(ddbConfig?.weaponProperties)) {
+    for (const wp of ddbConfig.weaponProperties) {
+      if (!wp?.name) continue;
+      out.push({
+        id: `ddb-wprop-${wp.id || wp.name.toLowerCase().replace(/\W+/g, '-')}`,
+        category: 'weaponProperty',
+        name: String(wp.name),
+        description: stripHtml(wp.description || ''),
+        source: 'D&D Beyond Core Rules'
+      });
+    }
+  }
+  // Core 5e Combat Actions reference
+  const coreActions: [string, string][] = [
+    ['Attack', 'Make a melee or ranged attack with a weapon or Unarmed Strike.'],
+    ['Dash', 'Gain extra movement for the current turn equal to your Speed after applying modifiers.'],
+    ['Disengage', 'Your movement doesn\'t provoke Opportunity Attacks for the rest of the current turn.'],
+    ['Dodge', 'Until the start of your next turn, attack rolls against you have Disadvantage if you can see the attacker, and you make Dexterity saving throws with Advantage.'],
+    ['Help', 'Assist another creature with an ability check or distract a target within 5 feet to grant Advantage on the next attack roll.'],
+    ['Hide', 'Make a Dexterity (Stealth) check to become Hidden and gain the Invisible condition while concealed.'],
+    ['Influence', 'Make a Charisma (Deception, Intimidation, Performance, or Persuasion) or Wisdom (Animal Handling) check to alter a creature\'s attitude.'],
+    ['Magic', 'Cast a spell, use a magic item, or activate a magical feature that requires the Magic action.'],
+    ['Ready', 'Prepare an action to trigger as your Reaction when a specified circumstance occurs before your next turn.'],
+    ['Search', 'Make a Wisdom (Insight, Medicine, Perception, or Survival) check to discern something not obvious.'],
+    ['Study', 'Make an Intelligence (Arcana, History, Investigation, Nature, or Religion) check to recall or deduce lore.'],
+    ['Utilize', 'Use a nonmagical object or interact with a second object during your turn.']
+  ];
+  for (const [name, desc] of coreActions) {
+    out.push({
+      id: `srd-action-${name.toLowerCase()}`,
+      category: 'action',
+      name,
+      description: desc,
+      source: 'D&D 5e Core Rules'
+    });
+  }
+  return out;
+}
+
+async function harvestAllMonsters(bearer: string | null, onProgress?: (fetched: number, total: number) => void): Promise<any[]> {
+  const PAGE_SIZE = 100;
+  const firstUrl = `https://monster-service.dndbeyond.com/v1/Monster?skip=0&take=${PAGE_SIZE}&showLegacy=true`;
+  const firstPage = await ddbFetchJson(firstUrl, bearer);
+  const firstItems: any[] = Array.isArray(firstPage?.data) ? firstPage.data : [];
+  const total: number = Number(firstPage?.pagination?.total || firstItems.length);
+  const all: any[] = [...firstItems];
+  onProgress?.(all.length, total);
+
+  const skips: number[] = [];
+  for (let skip = PAGE_SIZE; skip < total; skip += PAGE_SIZE) {
+    skips.push(skip);
+  }
+
+  // Polite batched concurrency (6 pages at a time)
+  const BATCH = 6;
+  for (let i = 0; i < skips.length; i += BATCH) {
+    const batch = skips.slice(i, i + BATCH);
+    const results = await Promise.allSettled(
+      batch.map((skip) =>
+        ddbFetchJson(`https://monster-service.dndbeyond.com/v1/Monster?skip=${skip}&take=${PAGE_SIZE}&showLegacy=true`, bearer)
+      )
+    );
+    for (const r of results) {
+      if (r.status === 'fulfilled' && Array.isArray(r.value?.data)) {
+        all.push(...r.value.data);
+      }
+    }
+    onProgress?.(all.length, total);
+  }
+  return all;
+}
+
 function buildSrdOnlyCatalog(): CompendiumCatalog {
   return {
     syncedAt: null,
@@ -474,14 +667,18 @@ function buildSrdOnlyCatalog(): CompendiumCatalog {
       backgrounds: SRD_BACKGROUNDS.length,
       feats: SRD_FEATS.length,
       spells: SRD_SPELLS.length,
-      items: SRD_ITEMS.length
+      items: SRD_ITEMS.length,
+      monsters: 0,
+      rules: 0
     },
     species: SRD_SPECIES,
     classes: SRD_CLASSES,
     backgrounds: SRD_BACKGROUNDS,
     feats: SRD_FEATS,
     spells: SRD_SPELLS,
-    items: SRD_ITEMS
+    items: SRD_ITEMS,
+    monsters: [],
+    rules: []
   };
 }
 
@@ -525,23 +722,42 @@ export function getCachedCatalog(): CompendiumCatalog {
   return memoryCatalog;
 }
 
-export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<CompendiumCatalog> {
-  const bearer = await exchangeCobaltForBearer(userCobaltToken);
+export interface SyncOptions {
+  includeMonsters?: boolean;
+  saveRaw?: boolean;
+  reserveDir?: string;
+  skipPrivateCloudPush?: boolean;
+  onProgress?: (msg: string) => void;
+}
 
-  const [racesRes, classesRes, backgroundsRes, featsRes, itemsRes] = await Promise.allSettled([
+export async function syncCatalogFromDdb(userCobaltToken?: string, options: SyncOptions = {}): Promise<CompendiumCatalog> {
+  const {
+    includeMonsters = true,
+    saveRaw = false,
+    reserveDir,
+    skipPrivateCloudPush = false,
+    onProgress
+  } = options;
+  const bearer = await exchangeCobaltForBearer(userCobaltToken);
+  onProgress?.(`Auth token exchanged (Cobalt connected: ${Boolean(bearer)})`);
+
+  const [racesRes, classesRes, backgroundsRes, featsRes, itemsRes, configRes] = await Promise.allSettled([
     ddbFetchJson('https://character-service.dndbeyond.com/character/v5/game-data/races?showLegacy=true', bearer),
     ddbFetchJson('https://character-service.dndbeyond.com/character/v5/game-data/classes?showLegacy=true', bearer),
     ddbFetchJson('https://character-service.dndbeyond.com/character/v5/game-data/backgrounds?showLegacy=true', bearer),
     ddbFetchJson('https://character-service.dndbeyond.com/character/v5/game-data/feats?showLegacy=true', bearer),
-    ddbFetchJson('https://character-service.dndbeyond.com/character/v5/game-data/items?showLegacy=true', bearer)
+    ddbFetchJson('https://character-service.dndbeyond.com/character/v5/game-data/items?showLegacy=true', bearer),
+    ddbFetchJson('https://www.dndbeyond.com/api/config/json', null)
   ]);
 
+  const ddbConfig = configRes.status === 'fulfilled' ? configRes.value : {};
   const rawClasses: any[] = classesRes.status === 'fulfilled' && Array.isArray(classesRes.value?.data)
     ? classesRes.value.data
     : [];
 
   // Deep harvest ALL subclasses for every 2024 & 2014 class ID!
   const subclassesByRawId = new Map<number, CompendiumSubclass[]>();
+  const rawSubclassesDump: Record<string, any[]> = {};
   const classIdsToHarvest = rawClasses.filter((c) => c?.id && !c.parentClassId).map((c) => Number(c.id));
   const subResults = await Promise.allSettled(
     classIdsToHarvest.map((cid) =>
@@ -551,23 +767,22 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
   subResults.forEach((res, idx) => {
     const cid = classIdsToHarvest[idx];
     if (res.status === 'fulfilled' && Array.isArray(res.value?.data)) {
+      rawSubclassesDump[String(cid)] = res.value.data;
       subclassesByRawId.set(cid, normalizeSubclasses(res.value.data, `ddb-class-${cid}`));
     }
   });
 
-  const ddbSpecies = racesRes.status === 'fulfilled' && Array.isArray(racesRes.value?.data)
-    ? normalizeSpecies(racesRes.value.data)
-    : [];
+  const rawRaces = racesRes.status === 'fulfilled' && Array.isArray(racesRes.value?.data) ? racesRes.value.data : [];
+  const rawBackgrounds = backgroundsRes.status === 'fulfilled' && Array.isArray(backgroundsRes.value?.data) ? backgroundsRes.value.data : [];
+  const rawFeats = featsRes.status === 'fulfilled' && Array.isArray(featsRes.value?.data) ? featsRes.value.data : [];
+  const rawItems = itemsRes.status === 'fulfilled' && Array.isArray(itemsRes.value?.data) ? itemsRes.value.data : [];
+
+  const ddbSpecies = normalizeSpecies(rawRaces);
   const ddbClasses = normalizeClasses(rawClasses, subclassesByRawId);
-  const ddbBackgrounds = backgroundsRes.status === 'fulfilled' && Array.isArray(backgroundsRes.value?.data)
-    ? normalizeBackgrounds(backgroundsRes.value.data)
-    : [];
-  const ddbFeats = featsRes.status === 'fulfilled' && Array.isArray(featsRes.value?.data)
-    ? normalizeFeats(featsRes.value.data)
-    : [];
-  const ddbItems = itemsRes.status === 'fulfilled' && Array.isArray(itemsRes.value?.data)
-    ? normalizeItems(itemsRes.value.data)
-    : [];
+  const ddbBackgrounds = normalizeBackgrounds(rawBackgrounds);
+  const ddbFeats = normalizeFeats(rawFeats);
+  const ddbItems = normalizeItems(rawItems);
+  const rules = normalizeRulesFromConfig(ddbConfig);
 
   // Deep harvest spells across ALL 2014 + 2024 spellcasting classes
   // Note: D&D Beyond returns cantrips + known spells on `/game-data/spells`,
@@ -603,6 +818,7 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
   const spellResults = await Promise.allSettled(
     spellRequests.map((req) => ddbFetchJson(req.url, bearer))
   );
+  const rawSpellsDump: Record<string, any[]> = {};
   const spellMap = new Map<string, CompendiumSpell>();
   for (const s of SRD_SPELLS) {
     spellMap.set(`${s.name.toLowerCase()}::${s.edition}`, { ...s });
@@ -610,6 +826,7 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
   spellResults.forEach((res, idx) => {
     if (res.status === 'fulfilled' && Array.isArray(res.value?.data)) {
       const className = spellRequests[idx].className;
+      rawSpellsDump[`${className}_${idx}`] = res.value.data;
       for (const sp of normalizeSpells(res.value.data, className)) {
         const key = `${sp.name.toLowerCase()}::${sp.edition}`;
         const existing = spellMap.get(key);
@@ -621,6 +838,35 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
       }
     }
   });
+
+  // Harvest full Bestiary / Monsters
+  let rawMonsters: any[] = [];
+  let monsters: CompendiumMonster[] = [];
+  if (includeMonsters) {
+    try {
+      rawMonsters = await harvestAllMonsters(bearer, (fetched, total) => {
+        if (fetched === total || fetched % 1000 === 0) {
+          onProgress?.(`Harvested ${fetched} / ${total} monsters...`);
+        }
+      });
+      monsters = normalizeMonsters(rawMonsters, ddbConfig);
+    } catch (err: any) {
+      console.warn('[CobaltSync] Monster harvest warning:', err?.message || err);
+    }
+  }
+
+  // Save raw unmodified D&D Beyond JSON payloads when archiving to offline reserve
+  if (saveRaw) {
+    saveRawArchive('races', rawRaces, reserveDir);
+    saveRawArchive('classes', rawClasses, reserveDir);
+    saveRawArchive('subclasses', rawSubclassesDump, reserveDir);
+    saveRawArchive('backgrounds', rawBackgrounds, reserveDir);
+    saveRawArchive('feats', rawFeats, reserveDir);
+    saveRawArchive('spells', rawSpellsDump, reserveDir);
+    saveRawArchive('items', rawItems, reserveDir);
+    if (rawMonsters.length > 0) saveRawArchive('monsters', rawMonsters, reserveDir);
+    saveRawArchive('config_rules', ddbConfig, reserveDir);
+  }
 
   const mergeByNameEdition = <T extends { name: string; edition?: string }>(primary: T[], fallback: T[]): T[] => {
     const seen = new Set<string>();
@@ -651,23 +897,29 @@ export async function syncCatalogFromDdb(userCobaltToken?: string): Promise<Comp
       backgrounds: backgrounds.length,
       feats: feats.length,
       spells: spells.length,
-      items: items.length
+      items: items.length,
+      monsters: monsters.length,
+      rules: rules.length
     },
     species,
     classes,
     backgrounds,
     feats,
     spells,
-    items
+    items,
+    monsters,
+    rules
   };
 
-  // Persist to local offline SQLite DB + push to private cloud storage (never public Git!)
-  saveCatalogToOfflineDb(catalog);
-  const persisted = loadCatalogFromOfflineDb() || catalog;
+  // Persist to local offline SQLite DB + gzipped snapshot (merge-only, never deletes!)
+  saveCatalogToOfflineDb(catalog, reserveDir);
+  const persisted = loadCatalogFromOfflineDb(reserveDir) || catalog;
   memoryCatalog = persisted;
 
   // Fire-and-await private cloud backup if configured
-  await pushSnapshotToPrivateCloud();
+  if (!skipPrivateCloudPush) {
+    await pushSnapshotToPrivateCloud(reserveDir);
+  }
 
   return persisted;
 }
