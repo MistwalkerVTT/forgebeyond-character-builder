@@ -465,6 +465,20 @@ export function getClassSpellLimits(
     if (CANTRIPS_BY_CLASS[key]) {
       maxCantrips += CANTRIPS_BY_CLASS[key][lvl] || 0;
     }
+    if (
+      key.includes('cleric') &&
+      typeof cls.featureChoices?.['divine-order'] === 'string' &&
+      cls.featureChoices['divine-order'].toLowerCase().includes('thaumaturge')
+    ) {
+      maxCantrips += 1;
+    }
+    if (
+      key.includes('druid') &&
+      typeof cls.featureChoices?.['primal-order'] === 'string' &&
+      cls.featureChoices['primal-order'].toLowerCase().includes('magician')
+    ) {
+      maxCantrips += 1;
+    }
 
     if (key.includes('druid') || key.includes('cleric') || key.includes('wizard')) {
       const cap = Math.max(1, lvl + mod);

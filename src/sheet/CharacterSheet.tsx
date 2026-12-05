@@ -15,7 +15,6 @@ import { computeCharacter, formatSigned } from '../engine/characterCalculator';
 import { getMaxAttunementSlots } from '../engine/rulesValidator';
 import { computeUpcastEffect, getClassSpellLimits, isHealingSpell } from '../engine/spellScaling';
 import { exportToMistWalkerJson } from '../engine/characterFactory';
-import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import { DetailDrawer, type DrawerPayload } from './DetailDrawer';
 import { ManageSpellsDrawer } from './ManageSpellsDrawer';
 import { SpellDetailDrawer } from './SpellDetailDrawer';
@@ -318,6 +317,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
 
   const handleExportPdf = async () => {
     try {
+      const { downloadCharacterPdf } = await import('../engine/ddbPdfExporter');
       await downloadCharacterPdf(character, catalog);
     } catch (err) {
       console.error('PDF export failed:', err);
@@ -1553,7 +1553,9 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                   classAuto.monkLevel > 0 ||
                   classAuto.hasAgonizingBlast ||
                   classAuto.hasArmorOfShadows ||
-                  classAuto.hasDevilsSight) && (
+                  classAuto.hasDevilsSight ||
+                  classAuto.crimsonRiteDie ||
+                  classAuto.flashOfGeniusBonus > 0) && (
                   <div className="rounded-xl border border-amber-500/35 bg-[#121923] p-3 space-y-2">
                     <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5" /> Class Combat Features
@@ -1679,6 +1681,29 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                             </span>
                           )}
                         </div>
+                      )}
+
+                      {classAuto.crimsonRiteDie && (
+                        <button
+                          onClick={() =>
+                            onRoll({
+                              label: `Crimson Rite (Blood Hunter ${classAuto.bloodHunterLevel})`,
+                              formula: classAuto.crimsonRiteDie!,
+                              rollType: 'damage',
+                              damageType: 'Crimson Rite',
+                              characterName: character.name
+                            })
+                          }
+                          className="ddb-roll-pill px-3 py-1.5 text-xs border-red-400/70 text-red-200"
+                        >
+                          Crimson Rite +{classAuto.crimsonRiteDie}
+                        </button>
+                      )}
+
+                      {classAuto.flashOfGeniusBonus > 0 && (
+                        <span className="px-2.5 py-1 rounded-lg bg-sky-950/70 border border-sky-500/50 text-sky-200 text-[10px] font-extrabold uppercase">
+                          Flash of Genius (Reaction +{classAuto.flashOfGeniusBonus} to Check/Save)
+                        </span>
                       )}
                     </div>
                   </div>

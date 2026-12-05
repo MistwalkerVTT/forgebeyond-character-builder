@@ -53,7 +53,7 @@ assert.equal(mcc.spellcasting.spellSlots[4], 1);
 assert.equal(mcc.spellcasting.pactSlots, 2);
 assert.equal(mcc.spellcasting.pactSlotLevel, 1);
 assert.equal(mcc.saves.cha.total, 13); // +4 mod +4 PB +4 Aura +1 Cloak
-assert.equal(mcc.ac.total, 14); // Draconic 13 + 0 DEX + 1 Cloak
+assert.equal(mcc.ac.total, 15); // 2024 Draconic 10 + 0 DEX + 4 CHA + 1 Cloak
 assert.equal(mcc.attunement.used, 1);
 
 // 3. Monk Unarmored Defense + Bard Jack of All Trades + Rogue Expertise
@@ -425,5 +425,79 @@ assert.equal(computeCharacter(encChar).speed.total, 20); // 30 - 10 ft.
 encChar.inventory[0].weight = 110;
 assert.equal(computeCharacter(encChar).encumbrance.status, 'heavily-encumbered');
 assert.equal(computeCharacter(encChar).speed.total, 10); // 30 - 20 ft.
+
+// 19. 2024 Divine Order (Thaumaturge), College of Dance AC, 2024 Draconic AC, 2024 Land Terrains & Blood Hunter Crimson Rite
+const cl2024 = createBlankCharacter('u1', 'Tester');
+cl2024.inventory = [];
+cl2024.baseAbilities = { str: 10, dex: 14, con: 12, int: 10, wis: 16, cha: 18 };
+cl2024.backgroundAbilityBonuses = {};
+cl2024.classes = [
+  {
+    id: 'c-cl',
+    classId: 'srd-2024-cleric',
+    className: 'Cleric',
+    edition: '2024',
+    level: 3,
+    hitDie: 8,
+    isStartingClass: true,
+    spellcastingAbility: 'wis',
+    casterProgression: 'full',
+    chosenSkills: [],
+    chosenExpertise: [],
+    featureChoices: { 'divine-order': 'Thaumaturge (+1 Cantrip & +WIS to Arcana/Religion)' },
+    hpPerLevel: {},
+    asiChoices: {}
+  }
+];
+const clComp = computeCharacter(cl2024);
+assert.equal(clComp.skills.arcana.total, 3); // INT 0 + Thaumaturge WIS (+3)
+assert.equal(clComp.skills.religion.total, 3);
+assert.equal(getClassSpellLimits(cl2024, clComp).maxCantrips, 4); // 3 base + 1 Thaumaturge
+
+const danceBard = createBlankCharacter('u1', 'Tester');
+danceBard.inventory = [];
+danceBard.baseAbilities = { str: 8, dex: 16, con: 12, int: 10, wis: 10, cha: 18 };
+danceBard.backgroundAbilityBonuses = {};
+danceBard.classes = [
+  {
+    id: 'c-bard',
+    classId: 'srd-2024-bard',
+    className: 'Bard',
+    edition: '2024',
+    level: 3,
+    subclassName: 'College of Dance',
+    hitDie: 8,
+    isStartingClass: true,
+    spellcastingAbility: 'cha',
+    casterProgression: 'full',
+    chosenSkills: [],
+    chosenExpertise: [],
+    hpPerLevel: {},
+    asiChoices: {}
+  }
+];
+assert.equal(computeCharacter(danceBard).ac.total, 17); // 10 + DEX (+3) + CHA (+4)
+assert.equal(getUnlockedSubclassSpells('Circle of the Land Arid', 5).includes('Fireball'), true);
+assert.equal(getUnlockedSubclassSpells('Battle Smith', 3).includes('Shield'), true);
+
+const bh = createBlankCharacter('u1', 'Tester');
+bh.classes = [
+  {
+    id: 'c-bh',
+    classId: 'srd-2014-blood-hunter',
+    className: 'Blood Hunter',
+    edition: '2014',
+    level: 5,
+    hitDie: 10,
+    isStartingClass: true,
+    spellcastingAbility: null,
+    casterProgression: 'none',
+    chosenSkills: [],
+    chosenExpertise: [],
+    hpPerLevel: {},
+    asiChoices: {}
+  }
+];
+assert.equal(getClassAutomationSummary(bh, computeCharacter(bh)).crimsonRiteDie, '1d6');
 
 console.log('ALL_ENGINE_ASSERTIONS_PASSED');

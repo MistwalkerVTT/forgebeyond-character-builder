@@ -53,6 +53,15 @@ export function hasWarlockInvocation(char: CharacterSheetData, invocationName: s
   return (char.customFeatures || []).some((f) => f.name.toLowerCase().includes(needle));
 }
 
+/** Blood Hunter Hemocraft / Crimson Rite die scaling */
+export function getBloodHunterHemocraftDie(bhLevel: number): string | null {
+  if (bhLevel >= 17) return '1d10';
+  if (bhLevel >= 11) return '1d8';
+  if (bhLevel >= 5) return '1d6';
+  if (bhLevel >= 1) return '1d4';
+  return null;
+}
+
 export interface ClassAutomationSummary {
   barbarianLevel: number;
   rageDamage: number;
@@ -66,6 +75,10 @@ export interface ClassAutomationSummary {
   agonizingBlastMod: number;
   hasArmorOfShadows: boolean;
   hasDevilsSight: boolean;
+  bloodHunterLevel: number;
+  crimsonRiteDie: string | null;
+  artificerLevel: number;
+  flashOfGeniusBonus: number;
 }
 
 export function getClassAutomationSummary(
@@ -77,6 +90,8 @@ export function getClassAutomationSummary(
   const paladinLevel = getClassLevelByName(char, 'paladin');
   const monkLevel = getClassLevelByName(char, 'monk');
   const warlockLevel = getClassLevelByName(char, 'warlock');
+  const bloodHunterLevel = getClassLevelByName(char, 'blood hunter');
+  const artificerLevel = getClassLevelByName(char, 'artificer');
   const hasAgonizing = warlockLevel > 0 && hasWarlockInvocation(char, 'agonizing blast');
 
   return {
@@ -91,6 +106,10 @@ export function getClassAutomationSummary(
     hasAgonizingBlast: hasAgonizing,
     agonizingBlastMod: hasAgonizing ? Math.max(1, computed.abilities.cha.modifier) : 0,
     hasArmorOfShadows: warlockLevel > 0 && hasWarlockInvocation(char, 'armor of shadows'),
-    hasDevilsSight: warlockLevel > 0 && hasWarlockInvocation(char, 'devil')
+    hasDevilsSight: warlockLevel > 0 && hasWarlockInvocation(char, 'devil'),
+    bloodHunterLevel,
+    crimsonRiteDie: bloodHunterLevel >= 2 ? getBloodHunterHemocraftDie(bloodHunterLevel) : null,
+    artificerLevel,
+    flashOfGeniusBonus: artificerLevel >= 7 ? Math.max(1, computed.abilities.int.modifier) : 0
   };
 }

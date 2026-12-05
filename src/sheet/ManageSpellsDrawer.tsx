@@ -59,27 +59,30 @@ export const ManageSpellsDrawer: React.FC<ManageSpellsDrawerProps> = ({
     [character.classes]
   );
 
+  const isNonCaster = !computed.spellcasting.hasSpellcasting || limits.maxSpellLevel === 0;
+  const effectiveMaxLevel = !classOnly || isNonCaster ? Math.max(2, limits.maxSpellLevel) : limits.maxSpellLevel;
+
   const availableLevels = useMemo(() => {
     const lvls: number[] = [];
-    if (limits.maxCantrips > 0) lvls.push(0);
-    for (let l = 1; l <= Math.max(1, limits.maxSpellLevel); l++) lvls.push(l);
+    if (limits.maxCantrips > 0 || !classOnly || isNonCaster) lvls.push(0);
+    for (let l = 1; l <= Math.max(1, effectiveMaxLevel); l++) lvls.push(l);
     return lvls;
-  }, [limits.maxCantrips, limits.maxSpellLevel]);
+  }, [limits.maxCantrips, effectiveMaxLevel, classOnly, isNonCaster]);
 
   // All spells currently prepared/known on the character (sorted by level, then name)
   const preparedCharacterSpells = useMemo(() => {
     return [...character.spells].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   }, [character.spells]);
 
-  // ALL spells available to this character's class at their current level (up to maxSpellLevel)
+  // ALL spells available to this character's class at their current level (or feat-granted spells when classOnly is off)
   const allEligibleSpells = useMemo(() => {
     const byKey = new Map<string, CompendiumSpell>();
     for (const sp of catalog.spells) {
-      // PHB rule: only spells up to max castable spell level
-      if (sp.level > limits.maxSpellLevel) continue;
-      if (sp.level === 0 && limits.maxCantrips === 0 && strictRules) continue;
-      // Class list filter
-      if (classOnly && casterClassNames.length > 0 && sp.classes && sp.classes.length > 0) {
+      // PHB rule: only spells up to max castable spell level (allow up to Lvl 2 when browsing feat/all spells)
+      if (sp.level > effectiveMaxLevel) continue;
+      if (sp.level === 0 && limits.maxCantrips === 0 && strictRules && classOnly && !isNonCaster) continue;
+      // Class list filter (skip when non-caster browsing feat-granted spells like Magic Initiate / Fey Touched)
+      if (classOnly && !isNonCaster && casterClassNames.length > 0 && sp.classes && sp.classes.length > 0) {
         const matchesClass = sp.classes.some((cn) =>
           casterClassNames.some((myClass) => myClass.includes(cn.toLowerCase()) || cn.toLowerCase().includes(myClass))
         );
@@ -95,7 +98,7 @@ export const ManageSpellsDrawer: React.FC<ManageSpellsDrawerProps> = ({
       }
     }
     return Array.from(byKey.values()).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-  }, [catalog.spells, limits.maxSpellLevel, limits.maxCantrips, strictRules, classOnly, casterClassNames, sourceFilter]);
+  }, [catalog.spells, effectiveMaxLevel, limits.maxCantrips, strictRules, classOnly, isNonCaster, casterClassNames, sourceFilter]);
 
   const filteredSpells = useMemo(() => {
     const q = search.trim().toLowerCase();

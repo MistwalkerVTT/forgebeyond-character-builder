@@ -152,20 +152,25 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={onToggleGameLog}
-            className="h-11 px-3 rounded-full border shadow-lg flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+            className="hidden lg:flex h-11 px-3 rounded-full border shadow-lg items-center gap-1.5 text-xs font-bold cursor-pointer"
             style={{ backgroundColor: 'var(--ddb-surface)', borderColor: 'var(--ddb-border)' }}
             title="Open Game Log"
           >
             <History className="w-4 h-4 text-[var(--ddb-red)]" />
-            <span className="hidden sm:inline">Game Log</span>
+            <span>Game Log</span>
             <span>({history.length})</span>
           </button>
           <button
             onClick={() => setTrayOpen((v) => !v)}
-            className="w-12 h-12 rounded-full bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white shadow-xl flex items-center justify-center transition cursor-pointer"
-            title="Open Dice Tray"
+            className="relative w-11 h-11 lg:w-12 lg:h-12 rounded-full bg-[var(--ddb-red)] hover:bg-[var(--ddb-red-dark)] text-white shadow-xl flex items-center justify-center transition cursor-pointer"
+            title="Open Dice Tray & Game Log"
           >
-            <Dices className="w-6 h-6" />
+            <Dices className="w-5 h-5 lg:w-6 lg:h-6" />
+            {history.length > 0 && (
+              <span className="lg:hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold flex items-center justify-center">
+                {history.length > 99 ? '99+' : history.length}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -189,6 +194,15 @@ export const DiceTray: React.FC<DiceTrayProps> = ({
                 Dice Tray
               </span>
               <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setTrayOpen(false);
+                    onToggleGameLog();
+                  }}
+                  className="text-[11px] font-bold uppercase px-2.5 py-1 rounded border border-slate-500/60 flex items-center gap-1 cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5 text-[var(--ddb-red)]" /> Log ({history.length})
+                </button>
                 <button
                   onClick={onToggle3dDice}
                   className={`text-[11px] font-bold uppercase px-2.5 py-1 rounded border cursor-pointer ${

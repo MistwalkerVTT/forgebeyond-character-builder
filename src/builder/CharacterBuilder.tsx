@@ -28,7 +28,6 @@ import {
   validateCharacterPhbRules
 } from '../engine/rulesValidator';
 import { getRandomFantasyName, PortraitUploader } from '../components/PortraitUploader';
-import { downloadCharacterPdf } from '../engine/ddbPdfExporter';
 import {
   BookOpen,
   Check,
@@ -223,6 +222,25 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
     // Phase 3 & 4: Auto-sync class limited-use resources & Always-Prepared subclass spells
     updated.resources = mergeAutoResources(updated.resources, getAutoResourcesForCharacter(updated, nextComp));
     updated.spells = syncSubclassAlwaysPreparedSpells(updated, catalog);
+    // Auto-grant Protector (Heavy Armor + Martial Weapons) & Warden (Medium Armor + Martial Weapons) proficiencies
+    const hasProtector = updated.classes.some(
+      (c) =>
+        typeof c.featureChoices?.['divine-order'] === 'string' &&
+        c.featureChoices['divine-order'].toLowerCase().includes('protector')
+    );
+    const hasWarden = updated.classes.some(
+      (c) =>
+        typeof c.featureChoices?.['primal-order'] === 'string' &&
+        c.featureChoices['primal-order'].toLowerCase().includes('warden')
+    );
+    if (hasProtector) {
+      updated.armorProficiencies = Array.from(new Set([...updated.armorProficiencies, 'Heavy Armor']));
+      updated.weaponProficiencies = Array.from(new Set([...updated.weaponProficiencies, 'Martial Weapons']));
+    }
+    if (hasWarden) {
+      updated.armorProficiencies = Array.from(new Set([...updated.armorProficiencies, 'Medium Armor']));
+      updated.weaponProficiencies = Array.from(new Set([...updated.weaponProficiencies, 'Martial Weapons']));
+    }
     onChange(updated);
   };
 
@@ -2181,7 +2199,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                 <BookOpen className="w-4 h-4" /> View Character Sheet <ExternalLink className="w-4 h-4" />
               </button>
               <button
-                onClick={() => downloadCharacterPdf(character, catalog)}
+                onClick={() => import('../engine/ddbPdfExporter').then((m) => m.downloadCharacterPdf(character, catalog))}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border text-sm font-bold uppercase tracking-wider hover:border-[var(--ddb-red)] cursor-pointer"
                 style={{ backgroundColor: 'var(--ddb-surface-2)', borderColor: 'var(--ddb-border)' }}
               >

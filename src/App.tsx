@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CharacterSheetData } from './types/character';
 import type { CompendiumCatalog } from './types/compendium';
 import type { DiceRollRequest, DiceRollResult, RollMode } from './types/dice';
@@ -31,13 +31,14 @@ import {
 import { getOfflineSummary, type OfflineSummary } from './services/offlineDb';
 import { CharacterBuilder } from './builder/CharacterBuilder';
 import { CharacterSheet } from './sheet/CharacterSheet';
-import { CobaltSyncModal } from './components/CobaltSyncModal';
-import { AuthModal } from './components/AuthModal';
-import { OfflineModal } from './components/OfflineModal';
-import { CompendiumBrowserModal } from './components/CompendiumBrowserModal';
-import { CampaignDashboardModal } from './components/CampaignDashboardModal';
 import { DiceTray } from './components/DiceTray';
-import { Dice3DOverlay } from './components/Dice3DOverlay';
+
+const CobaltSyncModal = lazy(() => import('./components/CobaltSyncModal').then((m) => ({ default: m.CobaltSyncModal })));
+const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+const OfflineModal = lazy(() => import('./components/OfflineModal').then((m) => ({ default: m.OfflineModal })));
+const CompendiumBrowserModal = lazy(() => import('./components/CompendiumBrowserModal').then((m) => ({ default: m.CompendiumBrowserModal })));
+const CampaignDashboardModal = lazy(() => import('./components/CampaignDashboardModal').then((m) => ({ default: m.CampaignDashboardModal })));
+const Dice3DOverlay = lazy(() => import('./components/Dice3DOverlay').then((m) => ({ default: m.Dice3DOverlay })));
 import {
   BookOpen,
   Check,
@@ -99,6 +100,9 @@ export function App() {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [rosterFilter, setRosterFilter] = useState<'all' | 'mine'>('all');
   const [rosterSearch, setRosterSearch] = useState('');
+  const [hydratingDeepLink, setHydratingDeepLink] = useState<boolean>(() =>
+    typeof window !== 'undefined' && /^\/(sheet|builder)\/[^/]+/.test(window.location.pathname)
+  );
 
   // Dice state (3D Physics Dice ported from MistWalker ON by default!)
   const [rollMode, setRollMode] = useState<RollMode>('normal');
@@ -185,23 +189,39 @@ export function App() {
   // Load characters + handle direct /sheet/:id or /builder/:id deep links
   useEffect(() => {
     if (!player) return;
+    let cancelled = false;
     (async () => {
-      const list = await listCharacters(player.uid);
-      setCharacters(list);
-
       const path = window.location.pathname;
       const sheetMatch = path.match(/^\/sheet\/([^/]+)/);
       const builderMatch = path.match(/^\/builder\/([^/]+)/);
       const targetId = sheetMatch?.[1] || builderMatch?.[1];
+
+      const [list, directChar] = await Promise.all([
+        listCharacters(player.uid),
+        targetId ? loadCharacterById(targetId) : Promise.resolve(null)
+      ]);
+      if (cancelled) return;
+
+      const mergedList =
+        directChar && !list.some((c) => c.id === directChar.id)
+          ? [directChar, ...list]
+          : list;
+      setCharacters(mergedList);
+
       if (targetId) {
-        const found = list.find((c) => c.id === targetId) || (await loadCharacterById(targetId));
+        const found = mergedList.find((c) => c.id === targetId) || directChar;
         if (found) {
+          latestLocalUpdatedAtRef.current = found.updatedAt || '';
           setActiveCharacter(found);
           setView(builderMatch ? 'builder' : 'sheet');
         }
       }
+      setHydratingDeepLink(false);
       await refreshOfflineSummary();
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [player, refreshOfflineSummary]);
 
   const flushPendingSave = useCallback(() => {
@@ -563,7 +583,15 @@ export function App() {
 
       {/* Main Content */}
       <main className="flex-1">
-        {view === 'roster' && (
+        {hydratingDeepLink && (
+          <div className="max-w-xl mx-auto px-4 py-24 text-center space-y-2 text-[var(--ddb-text-muted)]">
+            <div className="text-sm font-bold uppercase tracking-wider text-sky-400 animate-pulse">
+              Loading Character Sheet...
+            </div>
+            <p className="text-xs">Hydrating live sheet &amp; offline cache.</p>
+          </div>
+        )}
+        {!hydratingDeepLink && view === 'roster' && (
           <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -846,12 +874,16 @@ export function App() {
         )}
       </main>
 
-      {/* MistWalker 3D Physics Dice Overlay (Three.js + Cannon-es predetermined rolls) */}
-      <Dice3DOverlay
-        latestRoll={latestRoll}
-        enabled={use3dDice}
-        sheetTheme={activeCharacter?.sheetTheme}
-      />
+      {/* MistWalker 3D Physics Dice Overlay (Lazy-loaded Three.js + Cannon-es) */}
+      {use3dDice && latestRoll && (
+        <Suspense fallback={null}>
+          <Dice3DOverlay
+            latestRoll={latestRoll}
+            enabled={use3dDice}
+            sheetTheme={activeCharacter?.sheetTheme}
+          />
+        </Suspense>
+      )}
 
       {/* Global Dice Tray, Floating Result Toast & Game Log */}
       <DiceTray
@@ -875,55 +907,62 @@ export function App() {
         onToggleGameLog={() => setShowGameLog((v) => !v)}
       />
 
-      {/* Cobalt Sync Modal */}
-      <CobaltSyncModal
-        open={cobaltModalOpen}
-        catalog={catalog}
-        onClose={() => setCobaltModalOpen(false)}
-        onSynced={fetchCatalog}
-      />
+      <Suspense fallback={null}>
+        {cobaltModalOpen && (
+          <CobaltSyncModal
+            open={cobaltModalOpen}
+            catalog={catalog}
+            onClose={() => setCobaltModalOpen(false)}
+            onSynced={fetchCatalog}
+          />
+        )}
 
-      {/* Player Account Sign In / Create Account Modal */}
-      <AuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={(signedInPlayer) => setPlayer(signedInPlayer)}
-      />
+        {authModalOpen && (
+          <AuthModal
+            open={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            onAuthenticated={(signedInPlayer) => setPlayer(signedInPlayer)}
+          />
+        )}
 
-      {/* Offline Compendium Browser Modal */}
-      <CompendiumBrowserModal
-        open={compendiumBrowserOpen}
-        catalog={catalog}
-        onClose={() => setCompendiumBrowserOpen(false)}
-      />
+        {compendiumBrowserOpen && (
+          <CompendiumBrowserModal
+            open={compendiumBrowserOpen}
+            catalog={catalog}
+            onClose={() => setCompendiumBrowserOpen(false)}
+          />
+        )}
 
-      {/* Campaign Party DM Screen (Live SSE Party Tracker + Roll Feed) */}
-      <CampaignDashboardModal
-        open={partyDashboardOpen}
-        characters={characters}
-        campaignRoom={campaignRoom}
-        onCampaignRoomChange={(room) => {
-          setCampaignRoom(room);
-          setSavedCampaignRoom(room);
-        }}
-        rollHistory={rollHistory}
-        onRemoteCharacterUpdate={(remote) => {
-          setCharacters((prev) => prev.map((c) => (c.id === remote.id ? remote : c)));
-          setActiveCharacter((prev) => (prev && prev.id === remote.id ? remote : prev));
-        }}
-        onOpenSheet={(char) => navigate('sheet', char)}
-        onClose={() => setPartyDashboardOpen(false)}
-      />
+        {partyDashboardOpen && (
+          <CampaignDashboardModal
+            open={partyDashboardOpen}
+            characters={characters}
+            campaignRoom={campaignRoom}
+            onCampaignRoomChange={(room) => {
+              setCampaignRoom(room);
+              setSavedCampaignRoom(room);
+            }}
+            rollHistory={rollHistory}
+            onRemoteCharacterUpdate={(remote) => {
+              setCharacters((prev) => prev.map((c) => (c.id === remote.id ? remote : c)));
+              setActiveCharacter((prev) => (prev && prev.id === remote.id ? remote : prev));
+            }}
+            onOpenSheet={(char) => navigate('sheet', char)}
+            onClose={() => setPartyDashboardOpen(false)}
+          />
+        )}
 
-      {/* Offline Storage & Local Backup Modal */}
-      <OfflineModal
-        open={offlineModalOpen}
-        isOnline={isOnline}
-        summary={offlineSummary}
-        onClose={() => setOfflineModalOpen(false)}
-        onRefreshCache={handleRefreshOfflineCache}
-        onSyncPending={handleSyncPending}
-      />
+        {offlineModalOpen && (
+          <OfflineModal
+            open={offlineModalOpen}
+            isOnline={isOnline}
+            summary={offlineSummary}
+            onClose={() => setOfflineModalOpen(false)}
+            onRefreshCache={handleRefreshOfflineCache}
+            onSyncPending={handleSyncPending}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

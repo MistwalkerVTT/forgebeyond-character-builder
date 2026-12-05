@@ -200,6 +200,20 @@ export function getAutoResourcesForCharacter(
         description: `Reaction: add +${Math.max(1, computed.abilities.int.modifier)} (INT) to an ability check or saving throw.`
       });
     }
+
+    if (name.includes('blood hunter')) {
+      const maledictUses = lvl >= 17 ? 4 : lvl >= 13 ? 3 : lvl >= 6 ? 2 : 1;
+      out.push({
+        id: `auto-${cls.id}-blood-maledict`,
+        name: 'Blood Maledict',
+        source: `${cls.className} (Lvl ${lvl})`,
+        max: maledictUses,
+        used: 0,
+        resetOn: 'short',
+        activationType: 'bonus',
+        description: `Invoke a Blood Curse (Hemocraft die: ${lvl >= 17 ? '1d10' : lvl >= 11 ? '1d8' : lvl >= 5 ? '1d6' : '1d4'}).`
+      });
+    }
   }
 
   return out;

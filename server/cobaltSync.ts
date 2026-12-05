@@ -871,6 +871,32 @@ export async function initCompendiumStore(): Promise<CompendiumCatalog> {
   return memoryCatalog;
 }
 
+const LEGACY_2014_SUBCLASS_EXTRAS: Record<string, { name: string; description: string; snippet: string }[]> = {
+  barbarian: [
+    { name: 'Path of the Totem Warrior', description: 'Draws on spirit animals (Bear, Eagle, Wolf) during Rage.', snippet: 'Totem Spirit grants Bear/Eagle/Wolf Rage powers.' }
+  ],
+  cleric: [
+    { name: 'Knowledge Domain', description: 'Devoted to learning, lore, and arcane insight.', snippet: 'Double proficiency in 2 knowledge skills & Channel Divinity: Knowledge of the Ages.' },
+    { name: 'Nature Domain', description: 'Guardians of the natural world wielding Heavy Armor and Druid cantrips.', snippet: 'Bonus Druid cantrip & Heavy Armor proficiency.' },
+    { name: 'Tempest Domain', description: 'Masters of storm, lightning, and thunder with Destructive Wrath.', snippet: 'Maximize Lightning or Thunder damage via Channel Divinity.' }
+  ],
+  druid: [
+    { name: 'Circle of Spores', description: 'Channels fungal spores for Halo of Spores and Symbiotic Entity Temp HP.', snippet: 'Symbiotic Entity grants Temp HP & extra necrotic melee damage.' }
+  ],
+  monk: [
+    { name: 'Way of the Open Hand', description: 'Classic 2014 master of unarmed Flurry of Blows techniques.', snippet: 'Knock Prone, Push 15 ft., or deny Reactions with Flurry of Blows.' },
+    { name: 'Way of Shadow', description: 'Classic 2014 stealth ninja wielding Shadow Arts.', snippet: 'Cast Darkness, Darkvision, Pass without Trace, or Silence for 2 Ki.' },
+    { name: 'Way of the Four Elements', description: 'Channels elemental Ki disciplines.', snippet: 'Spend Ki to cast elemental disciplines.' }
+  ],
+  wizard: [
+    { name: 'School of Abjuration', description: 'Classic 2014 Abjuration specialist with Arcane Ward.', snippet: 'Arcane Ward absorbs damage (2 × Wizard lvl + INT).' },
+    { name: 'School of Divination', description: 'Classic 2014 Divination specialist with Portent.', snippet: 'Roll 2d20 after Long Rest and replace visible d20 rolls.' },
+    { name: 'School of Evocation', description: 'Classic 2014 Evocation specialist with Sculpt Spells.', snippet: 'Protect allies from your Evocation area spells.' },
+    { name: 'School of Illusion', description: 'Classic 2014 Illusion specialist with Improved Minor Illusion.', snippet: 'Minor Illusion produces both sound and image.' },
+    { name: 'School of Necromancy', description: 'Classic 2014 Necromancy specialist with Grim Harvest.', snippet: 'Regain HP when killing foes with spells.' }
+  ]
+};
+
 function enrichCatalogWithSrdSubclasses(catalog: CompendiumCatalog): CompendiumCatalog {
   const srdByLower = new Map<string, CompendiumClass>();
   for (const sc of SRD_CLASSES) {
@@ -888,12 +914,34 @@ function enrichCatalogWithSrdSubclasses(catalog: CompendiumCatalog): CompendiumC
 
     if (!srd) return nextCls;
 
-    // Enrich subclasses (merge SRD subclasses alongside any Cobalt-synced subclasses)
+    // For 2014 Legacy Monk & Wizard, prefer classic 2014 naming over 2024 names;
+    // for all classes, merge SRD + classic 2014 subclasses cleanly without duplicates.
     const existing = nextCls.subclasses || [];
     const seen = new Set(existing.map((s) => s.name.toLowerCase().trim()));
-    const added = (srd.subclasses || [])
-      .filter((s) => !seen.has(s.name.toLowerCase().trim()))
-      .map((s) => ({ ...s, classId: nextCls.id }));
+    const useLegacyOnly = cls.edition !== '2024' && (lowName === 'monk' || lowName === 'wizard');
+    const srdPool = useLegacyOnly
+      ? []
+      : (srd.subclasses || []).map((s) => ({ ...s, classId: nextCls.id }));
+    const legacyExtras =
+      cls.edition !== '2024' && LEGACY_2014_SUBCLASS_EXTRAS[lowName]
+        ? LEGACY_2014_SUBCLASS_EXTRAS[lowName].map((e) => ({
+            id: `sub-2014-${lowName}-${e.name.toLowerCase().replace(/\W+/g, '-')}`,
+            classId: nextCls.id,
+            name: e.name,
+            edition: '2014' as const,
+            source: 'PHB (2014)',
+            description: e.description,
+            features: [{ name: e.name, level: nextCls.subclassLevel || 3, snippet: e.snippet, description: e.description }]
+          }))
+        : [];
+
+    const added = [...srdPool, ...legacyExtras].filter((s) => {
+      const k = s.name.toLowerCase().trim();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+
     if (added.length > 0) {
       nextCls = {
         ...nextCls,

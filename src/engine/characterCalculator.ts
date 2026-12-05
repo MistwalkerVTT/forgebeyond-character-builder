@@ -360,6 +360,25 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
     else if (prof === 'half') breakdown.push({ label: hasJackOfAllTrades ? 'Jack of All Trades' : 'Half Proficiency', value: Math.floor(proficiencyBonus / 2) });
 
     if (override?.bonus) breakdown.push({ label: 'Custom Bonus', value: override.bonus });
+    // 2024 Cleric Divine Order (Thaumaturge: +WIS to Arcana & Religion) & Druid Primal Order (Magician: +WIS to Arcana & Nature)
+    const hasThaumaturge = char.classes.some(
+      (c) =>
+        c.className.toLowerCase().includes('cleric') &&
+        typeof c.featureChoices?.['divine-order'] === 'string' &&
+        c.featureChoices['divine-order'].toLowerCase().includes('thaumaturge')
+    );
+    const hasMagician = char.classes.some(
+      (c) =>
+        c.className.toLowerCase().includes('druid') &&
+        typeof c.featureChoices?.['primal-order'] === 'string' &&
+        c.featureChoices['primal-order'].toLowerCase().includes('magician')
+    );
+    if (hasThaumaturge && (sk.key === 'arcana' || sk.key === 'religion')) {
+      breakdown.push({ label: 'Divine Order: Thaumaturge', value: Math.max(1, abilities.wis.modifier) });
+    }
+    if (hasMagician && (sk.key === 'arcana' || sk.key === 'nature')) {
+      breakdown.push({ label: 'Primal Order: Magician', value: Math.max(1, abilities.wis.modifier) });
+    }
     for (const m of activeMods) {
       if (m.target === `skill:${sk.key}`) breakdown.push({ label: m.source, value: m.value });
     }
@@ -439,14 +458,39 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
         total: 10 + abilities.dex.modifier + abilities.wis.modifier
       });
     }
-    if (isDraconic) {
+    const draconicCls = char.classes.find((c) => (c.subclassName || '').toLowerCase().includes('draconic'));
+    if (draconicCls) {
+      if (draconicCls.edition === '2024') {
+        candidates.push({
+          label: 'Draconic Resilience (2024)',
+          items: [
+            { label: 'Base', value: 10 },
+            { label: 'DEX Modifier', value: abilities.dex.modifier },
+            { label: 'CHA Modifier', value: abilities.cha.modifier }
+          ],
+          total: 10 + abilities.dex.modifier + abilities.cha.modifier
+        });
+      } else {
+        candidates.push({
+          label: 'Draconic Resilience',
+          items: [
+            { label: 'Draconic Scales', value: 13 },
+            { label: 'DEX Modifier', value: abilities.dex.modifier }
+          ],
+          total: 13 + abilities.dex.modifier
+        });
+      }
+    }
+    const isDanceBard = char.classes.some((c) => (c.subclassName || '').toLowerCase().includes('dance'));
+    if (isDanceBard && !equippedShield) {
       candidates.push({
-        label: 'Draconic Resilience',
+        label: 'College of Dance (Dazzling Footwork)',
         items: [
-          { label: 'Draconic Scales', value: 13 },
-          { label: 'DEX Modifier', value: abilities.dex.modifier }
+          { label: 'Base', value: 10 },
+          { label: 'DEX Modifier', value: abilities.dex.modifier },
+          { label: 'CHA Modifier', value: abilities.cha.modifier }
         ],
-        total: 13 + abilities.dex.modifier
+        total: 10 + abilities.dex.modifier + abilities.cha.modifier
       });
     }
     if (getClassLevel('warlock') > 0 && hasWarlockInvocation(char, 'armor of shadows')) {

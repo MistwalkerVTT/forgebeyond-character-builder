@@ -4,6 +4,32 @@ import type { CompendiumCatalog } from '../types/compendium';
 
 // Subclass Always-Prepared Spell Tables: subclassNeedle -> { minClassLevel -> spellNames[] }
 const SUBCLASS_ALWAYS_PREPARED_SPELLS: Record<string, Record<number, string[]>> = {
+  // 2024 Circle of the Land Terrains
+  'arid': {
+    3: ['Blur', 'Burning Hands', 'Fire Bolt'],
+    5: ['Fireball'],
+    7: ['Blight'],
+    9: ['Wall of Stone']
+  },
+  'polar': {
+    3: ['Fog Cloud', 'Hold Person', 'Ray of Frost'],
+    5: ['Sleet Storm'],
+    7: ['Ice Storm'],
+    9: ['Cone of Cold']
+  },
+  'temperate': {
+    3: ['Misty Step', 'Shocking Grasp', 'Sleep'],
+    5: ['Lightning Bolt'],
+    7: ['Freedom of Movement'],
+    9: ['Tree Stride']
+  },
+  'tropical': {
+    3: ['Acid Splash', 'Ray of Sickness', 'Web'],
+    5: ['Stinking Cloud'],
+    7: ['Polymorph'],
+    9: ['Insect Plague']
+  },
+  // 2014 Circle of the Land Terrains
   'coast': {
     3: ['Mirror Image', 'Misty Step'],
     5: ['Water Breathing', 'Water Walk'],
@@ -121,6 +147,86 @@ const SUBCLASS_ALWAYS_PREPARED_SPELLS: Record<string, Record<number, string[]>> 
     9: ['Dispel Magic'],
     13: ['Dimension Door'],
     17: ['Mislead']
+  },
+  'oath of glory': {
+    3: ['Guiding Bolt', 'Heroism'],
+    5: ['Enhance Ability', 'Magic Weapon'],
+    9: ['Haste', 'Protection from Energy'],
+    13: ['Compulsion', 'Freedom of Movement'],
+    17: ['Commune', 'Flame Strike']
+  },
+  'circle of the sea': {
+    3: ['Fog Cloud', 'Gust of Wind', 'Ray of Frost', 'Shatter', 'Thunderwave'],
+    5: ['Lightning Bolt', 'Water Breathing'],
+    7: ['Control Water', 'Ice Storm'],
+    9: ['Conjure Elemental', 'Hold Monster']
+  },
+  'circle of the stars': {
+    3: ['Guidance', 'Guiding Bolt']
+  },
+  'archfey': {
+    3: ['Calm Emotions', 'Faerie Fire', 'Misty Step', 'Phantasmal Force', 'Sleep'],
+    5: ['Blink', 'Plant Growth'],
+    7: ['Dominate Beast', 'Greater Invisibility'],
+    9: ['Dominate Person', 'Seeming']
+  },
+  'celestial': {
+    3: ['Aid', 'Cure Wounds', 'Guiding Bolt', 'Lesser Restoration', 'Light', 'Sacred Flame'],
+    5: ['Daylight', 'Revivify'],
+    7: ['Guardian of Faith', 'Wall of Fire'],
+    9: ['Greater Restoration', 'Summon Celestial']
+  },
+  'fiend': {
+    3: ['Burning Hands', 'Command', 'Scorching Ray', 'Suggestion'],
+    5: ['Fireball', 'Stinking Cloud'],
+    7: ['Fire Shield', 'Wall of Fire'],
+    9: ['Geas', 'Insect Plague']
+  },
+  'great old one': {
+    3: ['Detect Thoughts', 'Dissonant Whispers', 'Phantasmal Force', 'Tasha\'s Hideous Laughter'],
+    5: ['Clairvoyance', 'Hunger of Hadar'],
+    7: ['Confusion', 'Summon Aberration'],
+    9: ['Modify Memory', 'Telekinesis']
+  },
+  'aberrant': {
+    3: ['Arms of Hadar', 'Calm Emotions', 'Detect Thoughts', 'Dissonant Whispers', 'Mind Sliver'],
+    5: ['Hunger of Hadar', 'Sending'],
+    7: ['Evard\'s Black Tentacles', 'Summon Aberration'],
+    9: ['Rary\'s Telepathic Bond', 'Telekinesis']
+  },
+  'clockwork': {
+    3: ['Aid', 'Alarm', 'Lesser Restoration', 'Protection from Evil and Good'],
+    5: ['Dispel Magic', 'Protection from Energy'],
+    7: ['Freedom of Movement', 'Summon Construct'],
+    9: ['Greater Restoration', 'Wall of Force']
+  },
+  'alchemist': {
+    3: ['Healing Word', 'Ray of Sickness'],
+    5: ['Flaming Sphere', 'Melf\'s Acid Arrow'],
+    9: ['Gaseous Form', 'Mass Healing Word'],
+    13: ['Blight', 'Death Ward'],
+    17: ['Cloudkill', 'Raise Dead']
+  },
+  'armorer': {
+    3: ['Magic Missile', 'Thunderwave'],
+    5: ['Mirror Image', 'Shatter'],
+    9: ['Hypnotic Pattern', 'Lightning Bolt'],
+    13: ['Fire Shield', 'Greater Invisibility'],
+    17: ['Passwall', 'Wall of Force']
+  },
+  'artillerist': {
+    3: ['Shield', 'Thunderwave'],
+    5: ['Scorching Ray', 'Shatter'],
+    9: ['Fireball', 'Wind Wall'],
+    13: ['Ice Storm', 'Wall of Fire'],
+    17: ['Cone of Cold', 'Wall of Force']
+  },
+  'battle smith': {
+    3: ['Heroism', 'Shield'],
+    5: ['Branding Smite', 'Warding Bond'],
+    9: ['Aura of Vitality', 'Conjure Barrage'],
+    13: ['Aura of Purity', 'Fire Shield'],
+    17: ['Banishing Smite', 'Mass Cure Wounds']
   }
 };
 

@@ -22,7 +22,8 @@ const FIGHTING_STYLES = [
   'Unarmed Fighting (1d6/1d8 unarmed strikes)'
 ];
 
-const LAND_TERRAINS = ['Arctic', 'Coast', 'Desert', 'Forest', 'Grassland', 'Mountain', 'Swamp', 'Underdark'];
+const LAND_TERRAINS_2014 = ['Arctic', 'Coast', 'Desert', 'Forest', 'Grassland', 'Mountain', 'Swamp', 'Underdark'];
+const LAND_TERRAINS_2024 = ['Arid', 'Polar', 'Temperate', 'Tropical'];
 
 const METAMAGIC_OPTIONS = [
   'Careful Spell',
@@ -92,13 +93,16 @@ export function getBuilderChoicesForClass(cls: ClassChoiceEntry): BuilderFeature
     });
   }
   if (name.includes('druid') && sub.includes('land') && lvl >= 3) {
+    const is2024 = cls.edition === '2024';
     out.push({
       id: 'land-terrain',
-      label: 'Circle of the Land — Terrain',
+      label: is2024 ? 'Circle of the Land — Land Type (2024)' : 'Circle of the Land — Terrain (2014)',
       minLevel: 3,
       maxSelections: 1,
-      options: LAND_TERRAINS,
-      hint: 'Automatically grants Always Prepared Circle Spells for your terrain.'
+      options: is2024 ? LAND_TERRAINS_2024 : LAND_TERRAINS_2014,
+      hint: is2024
+        ? 'Grants Always Prepared Circle Spells (may be changed after each Long Rest).'
+        : 'Automatically grants Always Prepared Circle Spells for your terrain.'
     });
   }
   if (name.includes('sorcerer') && lvl >= 2) {
