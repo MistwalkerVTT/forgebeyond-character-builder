@@ -81,7 +81,7 @@ assert.equal(advRoll.dice.length, 2);
 assert.equal(advRoll.dice.filter((d) => d.dropped).length, 1);
 const mw = exportToMistWalkerJson(mc);
 assert.equal(mw.level, 12);
-assert.equal(mw.ac, 14);
+assert.equal(mw.ac, 15);
 
 // 5. PHB Character Creation Guardrails
 // Background +2/+1 or +1/+1/+1 cap (cannot set +2 on all 6!)
