@@ -877,18 +877,40 @@ function enrichCatalogWithSrdSubclasses(catalog: CompendiumCatalog): CompendiumC
     srdByLower.set(sc.name.toLowerCase(), sc);
   }
   const enrichedClasses = catalog.classes.map((cls) => {
-    const srd = srdByLower.get(cls.name.toLowerCase());
-    if (!srd || !srd.subclasses?.length) return cls;
-    const existing = cls.subclasses || [];
+    const lowName = cls.name.toLowerCase();
+    const srd = srdByLower.get(lowName);
+    let nextCls = cls;
+
+    // 2014 Legacy Cleric, Sorcerer, and Warlock choose their subclass at Level 1
+    if (cls.edition !== '2024' && (lowName === 'cleric' || lowName === 'sorcerer' || lowName === 'warlock')) {
+      nextCls = { ...nextCls, subclassLevel: 1 };
+    }
+
+    if (!srd) return nextCls;
+
+    // Enrich subclasses (merge SRD subclasses alongside any Cobalt-synced subclasses)
+    const existing = nextCls.subclasses || [];
     const seen = new Set(existing.map((s) => s.name.toLowerCase().trim()));
-    const added = srd.subclasses
+    const added = (srd.subclasses || [])
       .filter((s) => !seen.has(s.name.toLowerCase().trim()))
-      .map((s) => ({ ...s, classId: cls.id }));
-    if (added.length === 0) return cls;
-    return {
-      ...cls,
-      subclasses: [...existing, ...added].sort((a, b) => a.name.localeCompare(b.name))
-    };
+      .map((s) => ({ ...s, classId: nextCls.id }));
+    if (added.length > 0) {
+      nextCls = {
+        ...nextCls,
+        subclasses: [...existing, ...added].sort((a, b) => a.name.localeCompare(b.name))
+      };
+    }
+
+    // Replace generic 4-skill fallback (e.g. Artificer / Blood Hunter) with proper SRD skillChoices
+    if ((!nextCls.skillChoices || nextCls.skillChoices.length <= 4) && srd.skillChoices.length > 4) {
+      nextCls = {
+        ...nextCls,
+        skillChoices: srd.skillChoices,
+        skillCount: srd.skillCount || nextCls.skillCount
+      };
+    }
+
+    return nextCls;
   });
   return { ...catalog, classes: enrichedClasses };
 }

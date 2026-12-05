@@ -188,7 +188,8 @@ export const SRD_CLASSES: CompendiumClass[] = [
     subclasses: [
       { id: 'sub-champion', classId: 'srd-2024-fighter', name: 'Champion', edition: '2024', source: 'PHB (2024)', description: 'Focuses on raw physical power and expanded critical hits (19–20).', features: [{ name: 'Improved Critical', level: 3, snippet: 'Crit on 19 or 20.', description: 'Your attack rolls with weapons and Unarmed Strikes can score a Critical Hit on a roll of 19 or 20.' }] },
       { id: 'sub-battlemaster', classId: 'srd-2024-fighter', name: 'Battle Master', edition: '2024', source: 'PHB (2024)', description: 'Uses Superiority Dice and tactical Maneuvers to control the battlefield.', features: [{ name: 'Combat Superiority', level: 3, snippet: '4d8 Superiority Dice (SR) & 3 Maneuvers.', description: 'You learn maneuvers fueled by Superiority Dice (d8), regaining all expended dice on a Short or Long Rest.' }] },
-      { id: 'sub-eldritch-knight', classId: 'srd-2024-fighter', name: 'Eldritch Knight', edition: '2024', source: 'PHB (2024)', description: 'Weaves Wizard spells into martial combat.', features: [{ name: 'Spellcasting', level: 3, snippet: 'Cast Wizard spells using Intelligence.', description: 'You augment your martial prowess with the ability to cast Wizard spells.' }] }
+      { id: 'sub-eldritch-knight', classId: 'srd-2024-fighter', name: 'Eldritch Knight', edition: '2024', source: 'PHB (2024)', description: 'Weaves Wizard spells into martial combat.', features: [{ name: 'Spellcasting', level: 3, snippet: 'Cast Wizard spells using Intelligence.', description: 'You augment your martial prowess with the ability to cast Wizard spells.' }] },
+      { id: 'sub-psi-warrior', classId: 'srd-2024-fighter', name: 'Psi Warrior', edition: '2024', source: 'PHB (2024)', description: 'Channels telekinetic psionic energy dice to shield allies and strike foes.', features: [{ name: 'Psionic Power', level: 3, snippet: 'Psionic Energy Dice (d6) for Protective Field, Psionic Strike & Telekinetic Movement.', description: 'You harbor a wellspring of psionic energy within yourself.' }] }
     ]
   },
   {
@@ -222,8 +223,10 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Wizard Subclass', level: 3, snippet: 'Choose your Arcane Tradition.', description: 'You gain a Wizard subclass of your choice.' }
     ],
     subclasses: [
+      { id: 'sub-abjurer', classId: 'srd-2024-wizard', name: 'Abjurer', edition: '2024', source: 'PHB (2024)', description: 'Protects allies with an Arcane Ward.', features: [{ name: 'Arcane Ward', level: 3, snippet: 'Magical ward absorbing damage (2 × Wizard lvl + INT).', description: 'Weave magic around yourself for protection whenever you cast an Abjuration spell.' }] },
+      { id: 'sub-diviner', classId: 'srd-2024-wizard', name: 'Diviner', edition: '2024', source: 'PHB (2024)', description: 'Peers through time to replace d20 rolls with Portent dice.', features: [{ name: 'Portent', level: 3, snippet: 'Roll 2d20 after Long Rest; substitute either for any roll you see.', description: 'Glimpses of the future begin to press on your awareness.' }] },
       { id: 'sub-evoker', classId: 'srd-2024-wizard', name: 'Evoker', edition: '2024', source: 'PHB (2024)', description: 'Masters destructive elemental forces while sculpting spells around allies.', features: [{ name: 'Sculpt Spells', level: 3, snippet: 'Shield allies from your Evocation area spells.', description: 'Create pockets of relative safety within the effects of your Evocation spells.' }] },
-      { id: 'sub-abjurer', classId: 'srd-2024-wizard', name: 'Abjurer', edition: '2024', source: 'PHB (2024)', description: 'Protects allies with an Arcane Ward.', features: [{ name: 'Arcane Ward', level: 3, snippet: 'Magical ward absorbing damage (2 × Wizard lvl + INT).', description: 'Weave magic around yourself for protection whenever you cast an Abjuration spell.' }] }
+      { id: 'sub-illusionist', classId: 'srd-2024-wizard', name: 'Illusionist', edition: '2024', source: 'PHB (2024)', description: 'Bends light, sound, and perception with enhanced illusions.', features: [{ name: 'Improved Illusions', level: 3, snippet: 'Cast Minor Illusion as a Bonus Action with both sound and image.', description: 'Your skill with illusions reaches new heights.' }] }
     ]
   },
   {
@@ -256,7 +259,9 @@ export const SRD_CLASSES: CompendiumClass[] = [
     ],
     subclasses: [
       { id: 'sub-life', classId: 'srd-2024-cleric', name: 'Life Domain', edition: '2024', source: 'PHB (2024)', description: 'Focuses on vibrant positive energy and unmatched healing.', features: [{ name: 'Disciple of Life', level: 3, snippet: 'Healing spells restore an extra 2 + spell level HP.', description: 'When a spell you cast with a spell slot restores Hit Points to a creature, that creature regains additional Hit Points equal to 2 plus the spell’s level.' }] },
-      { id: 'sub-light', classId: 'srd-2024-cleric', name: 'Light Domain', edition: '2024', source: 'PHB (2024)', description: 'Channels searing radiance and Warding Flare.', features: [{ name: 'Warding Flare', level: 3, snippet: 'Reaction: Impose Disadvantage on an attacker within 30 ft.', description: 'When a creature you can see within 30 feet makes an attack roll, you can use your Reaction to impose Disadvantage.' }] }
+      { id: 'sub-light', classId: 'srd-2024-cleric', name: 'Light Domain', edition: '2024', source: 'PHB (2024)', description: 'Channels searing radiance and Warding Flare.', features: [{ name: 'Warding Flare', level: 3, snippet: 'Reaction: Impose Disadvantage on an attacker within 30 ft.', description: 'When a creature you can see within 30 feet makes an attack roll, you can use your Reaction to impose Disadvantage.' }] },
+      { id: 'sub-trickery', classId: 'srd-2024-cleric', name: 'Trickery Domain', edition: '2024', source: 'PHB (2024)', description: 'Weaves deception, stealth blessings, and illusory duplicates.', features: [{ name: 'Invoke Duplicity', level: 3, snippet: 'Bonus Action: Summon an illusory duplicate and cast spells from its space.', description: 'As a Bonus Action, expend Channel Divinity to create a perfect visual illusion of yourself.' }] },
+      { id: 'sub-war', classId: 'srd-2024-cleric', name: 'War Domain', edition: '2024', source: 'PHB (2024)', description: 'Champions of battle with War Priest bonus strikes and Guided Strike.', features: [{ name: 'War Priest', level: 3, snippet: 'Bonus Action: Make one weapon attack (WIS mod uses/SR or LR).', description: 'As a Bonus Action, you can make one attack with a weapon or Unarmed Strike.' }] }
     ]
   },
   {
@@ -290,8 +295,10 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Uncanny Dodge', level: 5, snippet: 'Reaction: Halve damage from an attack that hits you.', description: 'When an attacker you can see hits you with an attack roll, you can take a Reaction to halve the attack’s damage against you.' }
     ],
     subclasses: [
-      { id: 'sub-thief', classId: 'srd-2024-rogue', name: 'Thief', edition: '2024', source: 'PHB (2024)', description: 'Agile treasure hunter with Fast Hands and Second-Story Work.', features: [{ name: 'Fast Hands', level: 3, snippet: 'Use Cunning Action for Sleight of Hand or Utilize.', description: 'As a Bonus Action, make a Sleight of Hand check or take the Utilize action.' }] },
-      { id: 'sub-assassin', classId: 'srd-2024-rogue', name: 'Assassin', edition: '2024', source: 'PHB (2024)', description: 'Lethal ambush specialist with Advantage on Initiative.', features: [{ name: 'Assassinate', level: 3, snippet: 'Advantage on Initiative & attacks vs creatures that haven’t acted.', description: 'You have Advantage on Initiative rolls and on attack rolls against any creature that hasn’t taken a turn yet in the first round.' }] }
+      { id: 'sub-arcane-trickster', classId: 'srd-2024-rogue', name: 'Arcane Trickster', edition: '2024', source: 'PHB (2024)', description: 'Blends stealth and illusion/enchantment Wizard magic with Mage Hand Legerdemain.', features: [{ name: 'Spellcasting', level: 3, snippet: 'Cast Wizard spells using Intelligence & invisible Mage Hand.', description: 'You augment your roguish abilities with arcane spellcasting.' }] },
+      { id: 'sub-assassin', classId: 'srd-2024-rogue', name: 'Assassin', edition: '2024', source: 'PHB (2024)', description: 'Lethal ambush specialist with Advantage on Initiative.', features: [{ name: 'Assassinate', level: 3, snippet: 'Advantage on Initiative & attacks vs creatures that haven’t acted.', description: 'You have Advantage on Initiative rolls and on attack rolls against any creature that hasn’t taken a turn yet in the first round.' }] },
+      { id: 'sub-soulknife', classId: 'srd-2024-rogue', name: 'Soulknife', edition: '2024', source: 'PHB (2024)', description: 'Manifests Psychic Blades and telepathic Psionic Energy Dice.', features: [{ name: 'Psychic Blades', level: 3, snippet: 'Manifest shimmering 1d6 Psychic blades (plus 1d4 Bonus Action blade).', description: 'You can manifest your psionic power as shimmering blades of psychic energy.' }] },
+      { id: 'sub-thief', classId: 'srd-2024-rogue', name: 'Thief', edition: '2024', source: 'PHB (2024)', description: 'Agile treasure hunter with Fast Hands and Second-Story Work.', features: [{ name: 'Fast Hands', level: 3, snippet: 'Use Cunning Action for Sleight of Hand or Utilize.', description: 'As a Bonus Action, make a Sleight of Hand check or take the Utilize action.' }] }
     ]
   },
   {
@@ -324,7 +331,10 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Danger Sense', level: 2, snippet: 'Advantage on DEX saving throws unless Incapacitated.', description: 'You gain an uncanny sense of when things aren’t as they should be, giving you Advantage on Dexterity saving throws.' }
     ],
     subclasses: [
-      { id: 'sub-berserker', classId: 'srd-2024-barbarian', name: 'Path of the Berserker', edition: '2024', source: 'PHB (2024)', description: 'Channels untrammeled fury into devastating Frenzy strikes.', features: [{ name: 'Frenzy', level: 3, snippet: 'Deal extra d6s equal to Rage Damage bonus on Reckless hit.', description: 'If you use Reckless Attack while Rage is active, deal extra damage to the first target you hit on your turn.' }] }
+      { id: 'sub-berserker', classId: 'srd-2024-barbarian', name: 'Path of the Berserker', edition: '2024', source: 'PHB (2024)', description: 'Channels untrammeled fury into devastating Frenzy strikes.', features: [{ name: 'Frenzy', level: 3, snippet: 'Deal extra d6s equal to Rage Damage bonus on Reckless hit.', description: 'If you use Reckless Attack while Rage is active, deal extra damage to the first target you hit on your turn.' }] },
+      { id: 'sub-wild-heart', classId: 'srd-2024-barbarian', name: 'Path of the Wild Heart', edition: '2024', source: 'PHB (2024)', description: 'Draws on primal animal spirits (Bear, Eagle, Wolf) during Rage.', features: [{ name: 'Rage of the Wilds', level: 3, snippet: 'Choose Bear (all resistances except Force/Psychic), Eagle, or Wolf.', description: 'Your Rage taps into the primal power of animals.' }] },
+      { id: 'sub-world-tree', classId: 'srd-2024-barbarian', name: 'Path of the World Tree', edition: '2024', source: 'PHB (2024)', description: 'Channels the vitality and branches of Yggdrasil to shield allies.', features: [{ name: 'Vitality of the Tree', level: 3, snippet: 'Gain Temp HP on Rage and grant Temp HP to nearby allies each turn.', description: 'Your Rage taps into the life force of the World Tree.' }] },
+      { id: 'sub-zealot', classId: 'srd-2024-barbarian', name: 'Path of the Zealot', edition: '2024', source: 'PHB (2024)', description: 'Radiates divine fury and shrugging off wounds while Raging.', features: [{ name: 'Divine Fury', level: 3, snippet: 'Deal extra 1d6 + half Barbarian level Radiant or Necrotic damage on first hit each turn.', description: 'You can channel divine fury into your weapon strikes.' }] }
     ]
   },
   {
@@ -357,7 +367,10 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Aura of Protection', level: 6, snippet: 'You and allies within 10 ft. add +CHA mod to all saving throws.', description: 'You radiate a protective, unseeable aura in a 10-foot Emanation that adds your Charisma modifier to saving throws.' }
     ],
     subclasses: [
-      { id: 'sub-devotion', classId: 'srd-2024-paladin', name: 'Oath of Devotion', edition: '2024', source: 'PHB (2024)', description: 'Upholds the loftiest ideals of justice and order.', features: [{ name: 'Sacred Weapon', level: 3, snippet: 'Add CHA modifier to weapon attack rolls for 10 minutes.', description: 'Imbue one melee weapon with positive energy, adding your Charisma modifier to attack rolls.' }] }
+      { id: 'sub-devotion', classId: 'srd-2024-paladin', name: 'Oath of Devotion', edition: '2024', source: 'PHB (2024)', description: 'Upholds the loftiest ideals of justice and order.', features: [{ name: 'Sacred Weapon', level: 3, snippet: 'Add CHA modifier to weapon attack rolls for 10 minutes.', description: 'Imbue one melee weapon with positive energy, adding your Charisma modifier to attack rolls.' }] },
+      { id: 'sub-glory', classId: 'srd-2024-paladin', name: 'Oath of Glory', edition: '2024', source: 'PHB (2024)', description: 'Destined for heroic deeds, athleticism, and inspiring smites.', features: [{ name: 'Inspiring Smite', level: 3, snippet: 'Grant 2d8 + Paladin level Temp HP split among allies after Smiting.', description: 'Immediately after you cast Divine Smite, expend Channel Divinity to distribute Temporary Hit Points.' }] },
+      { id: 'sub-ancients', classId: 'srd-2024-paladin', name: 'Oath of the Ancients', edition: '2024', source: 'PHB (2024)', description: 'Fey-touched warden preserving light, life, and nature.', features: [{ name: 'Nature’s Wrath', level: 3, snippet: 'Spectral vines restrain foes within 15 ft.', description: 'Expend Channel Divinity to conjure spectral vines around nearby creatures.' }] },
+      { id: 'sub-vengeance', classId: 'srd-2024-paladin', name: 'Oath of Vengeance', edition: '2024', source: 'PHB (2024)', description: 'Relentless hunter who swears a Vow of Enmity against wicked foes.', features: [{ name: 'Vow of Enmity', level: 3, snippet: 'Gain Advantage on attack rolls against one creature for 1 minute.', description: 'Expend Channel Divinity to utter a vow of enmity against a creature you can see.' }] }
     ]
   },
   {
@@ -389,7 +402,10 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Magical Cunning', level: 2, snippet: '1-minute rite to regain half your Pact Magic slots (1/LR).', description: 'You can perform an esoteric rite for 1 minute to regain expended Pact Magic spell slots.' }
     ],
     subclasses: [
-      { id: 'sub-fiend', classId: 'srd-2024-warlock', name: 'Fiend Patron', edition: '2024', source: 'PHB (2024)', description: 'Pact with a devil, demon, or other fiend of the Lower Planes.', features: [{ name: 'Dark One’s Blessing', level: 3, snippet: 'Gain CHA mod + Warlock level Temp HP when an enemy drops within 10 ft.', description: 'When you reduce an enemy to 0 Hit Points, you gain Temporary Hit Points equal to your Charisma modifier plus your Warlock level.' }] }
+      { id: 'sub-archfey', classId: 'srd-2024-warlock', name: 'Archfey Patron', edition: '2024', source: 'PHB (2024)', description: 'Pact with a whimsical lord of the Feywild granting Steps of the Fey teleports.', features: [{ name: 'Steps of the Fey', level: 3, snippet: 'Cast Misty Step without a slot (CHA mod/LR) with bonus Fey effects.', description: 'Your patron grants you the ability to move between the boundaries of the planes.' }] },
+      { id: 'sub-celestial', classId: 'srd-2024-warlock', name: 'Celestial Patron', edition: '2024', source: 'PHB (2024)', description: 'Pact with a radiant being of the Upper Planes granting Healing Light.', features: [{ name: 'Healing Light', level: 3, snippet: 'Bonus Action: Heal allies with a pool of (1 + Warlock lvl) d6s.', description: 'You gain the ability to channel celestial energy to heal wounds.' }] },
+      { id: 'sub-fiend', classId: 'srd-2024-warlock', name: 'Fiend Patron', edition: '2024', source: 'PHB (2024)', description: 'Pact with a devil, demon, or other fiend of the Lower Planes.', features: [{ name: 'Dark One’s Blessing', level: 3, snippet: 'Gain CHA mod + Warlock level Temp HP when an enemy drops within 10 ft.', description: 'When you reduce an enemy to 0 Hit Points, you gain Temporary Hit Points equal to your Charisma modifier plus your Warlock level.' }] },
+      { id: 'sub-goo', classId: 'srd-2024-warlock', name: 'Great Old One Patron', edition: '2024', source: 'PHB (2024)', description: 'Pact with an inscrutable Far Realm entity granting Awakened Mind telepathy.', features: [{ name: 'Awakened Mind', level: 3, snippet: 'Telepathy 30 ft. & subtle Psychic Spells.', description: 'You can form a telepathic connection between your mind and the mind of another.' }] }
     ]
   },
   {
@@ -422,7 +438,10 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Jack of All Trades', level: 2, snippet: 'Add half Proficiency Bonus to any non-proficient ability check (including Initiative).', description: 'You can add half your Proficiency Bonus (round down) to any ability check you make that uses a skill proficiency you lack.' }
     ],
     subclasses: [
-      { id: 'sub-lore', classId: 'srd-2024-bard', name: 'College of Lore', edition: '2024', source: 'PHB (2024)', description: 'Collects spells and secrets from diverse sources.', features: [{ name: 'Cutting Words', level: 3, snippet: 'Reaction: Subtract Bardic Inspiration die from an enemy roll.', description: 'Use your wit to distract and sap the confidence of others.' }] }
+      { id: 'sub-dance', classId: 'srd-2024-bard', name: 'College of Dance', edition: '2024', source: 'PHB (2024)', description: 'Channels the harmony of motion with Unarmored Defense and Dazzling Footwork.', features: [{ name: 'Dazzling Footwork', level: 3, snippet: 'Unarmored AC = 10 + DEX + CHA & Bardic Damage unarmed strikes.', description: 'While wearing no armor and no shield, your AC equals 10 + DEX + CHA.' }] },
+      { id: 'sub-glamour', classId: 'srd-2024-bard', name: 'College of Glamour', edition: '2024', source: 'PHB (2024)', description: 'Wields Feywild majesty to charm foes and grant allies Temp HP & movement.', features: [{ name: 'Mantle of Inspiration', level: 3, snippet: 'Bonus Action: Grant allies Temp HP and reaction movement without opportunity attacks.', description: 'Weave fey magic into a song or dance to fill others with vigor.' }] },
+      { id: 'sub-lore', classId: 'srd-2024-bard', name: 'College of Lore', edition: '2024', source: 'PHB (2024)', description: 'Collects spells and secrets from diverse sources.', features: [{ name: 'Cutting Words', level: 3, snippet: 'Reaction: Subtract Bardic Inspiration die from an enemy roll.', description: 'Use your wit to distract and sap the confidence of others.' }] },
+      { id: 'sub-valor', classId: 'srd-2024-bard', name: 'College of Valor', edition: '2024', source: 'PHB (2024)', description: 'Skalds and battle-singers with Medium Armor, Shields, Martial Weapons, and Combat Inspiration.', features: [{ name: 'Combat Inspiration', level: 3, snippet: 'Allies can add Bardic Inspiration to weapon damage or AC.', description: 'You can use your wit to turn the tide of battle.' }] }
     ]
   },
   {
@@ -454,6 +473,9 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Deft Explorer', level: 2, snippet: 'Gain Expertise in 1 skill and 2 extra languages.', description: 'Thanks to your travels, you gain Expertise in one skill and learn two languages.' }
     ],
     subclasses: [
+      { id: 'sub-beast-master', classId: 'srd-2024-ranger', name: 'Beast Master', edition: '2024', source: 'PHB (2024)', description: 'Bonds with a Primal Companion (Beast of the Land, Sea, or Sky).', features: [{ name: 'Primal Companion', level: 3, snippet: 'Summon a loyal Primal Beast that acts on your turn.', description: 'You magically summon a primal beast, which draws strength from your bond with nature.' }] },
+      { id: 'sub-fey-wanderer', classId: 'srd-2024-ranger', name: 'Fey Wanderer', edition: '2024', source: 'PHB (2024)', description: 'Blends Feywild mirth and Dreadful Strikes (+1d4 Psychic damage).', features: [{ name: 'Dreadful Strikes', level: 3, snippet: 'Deal +1d4 Psychic damage (1d6 at Lvl 11) to each target you hit once/turn.', description: 'You can augment your weapon strikes with mind-scarring magic drawn from the Feywild.' }] },
+      { id: 'sub-gloom-stalker', classId: 'srd-2024-ranger', name: 'Gloom Stalker', edition: '2024', source: 'PHB (2024)', description: 'Ambush predator of the shadows with +WIS Initiative and Dread Ambusher.', features: [{ name: 'Dread Ambusher', level: 3, snippet: '+WIS to Initiative, +10 ft. speed & extra Psychic strike on turn 1.', description: 'You master the art of creating fearsome ambushes.' }] },
       { id: 'sub-hunter', classId: 'srd-2024-ranger', name: 'Hunter', edition: '2024', source: 'PHB (2024)', description: 'Master of stalking and slaying deadly prey.', features: [{ name: 'Hunter’s Prey', level: 3, snippet: 'Colossus Slayer (+1d8 vs wounded target) or Horde Breaker.', description: 'Choose Colossus Slayer or Horde Breaker.' }] }
     ]
   },
@@ -522,6 +544,9 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Unarmored Movement', level: 2, snippet: '+10 ft. speed while unarmored (scales with level).', description: 'Your speed increases by 10 feet while you aren’t wearing armor or wielding a Shield.' }
     ],
     subclasses: [
+      { id: 'sub-mercy', classId: 'srd-2024-monk', name: 'Warrior of Mercy', edition: '2024', source: 'PHB (2024)', description: 'Balances life and death with Hand of Healing and Hand of Harm.', features: [{ name: 'Hands of Healing & Harm', level: 3, snippet: 'Spend 1 Focus Point to heal (Martial Arts die + WIS) or deal Necrotic damage.', description: 'You manipulate the life force of others to bring aid or harm.' }] },
+      { id: 'sub-shadow', classId: 'srd-2024-monk', name: 'Warrior of Shadow', edition: '2024', source: 'PHB (2024)', description: 'Masters Darkness, stealth, and Shadow Step teleports.', features: [{ name: 'Shadow Arts', level: 3, snippet: 'Cast Darkness (1 Focus Point) & see through your own magical darkness.', description: 'You have learned to draw on the power of the Shadowfell.' }] },
+      { id: 'sub-elements', classId: 'srd-2024-monk', name: 'Warrior of the Elements', edition: '2024', source: 'PHB (2024)', description: 'Infuses unarmed strikes with elemental reach and Acid/Cold/Fire/Lightning/Thunder damage.', features: [{ name: 'Elemental Attunement', level: 3, snippet: 'Spend 1 Focus Point for +10 ft. reach, elemental unarmed strikes & push/pull.', description: 'At the start of your turn, imbue yourself with elemental energy for 10 minutes.' }] },
       { id: 'sub-open-hand', classId: 'srd-2024-monk', name: 'Warrior of the Open Hand', edition: '2024', source: 'PHB (2024)', description: 'Master of unarmed combat techniques.', features: [{ name: 'Open Hand Technique', level: 3, snippet: 'Addle, Push, or Topple foes with Flurry of Blows.', description: 'Whenever you hit a creature with an attack granted by Flurry of Blows, you can impose an Open Hand effect.' }] }
     ]
   },
@@ -555,7 +580,80 @@ export const SRD_CLASSES: CompendiumClass[] = [
       { name: 'Metamagic', level: 2, snippet: 'Twist spells (Quickened, Twinned, Subtle, Careful, etc.).', description: 'Because your magic flows from within you, you can alter your spells to suit your needs.' }
     ],
     subclasses: [
-      { id: 'sub-draconic', classId: 'srd-2024-sorcerer', name: 'Draconic Sorcery', edition: '2024', source: 'PHB (2024)', description: 'Innate magic inherited from dragons (+1 HP/lvl & 10 + DEX + CHA AC).', features: [{ name: 'Draconic Resilience', level: 3, snippet: '+1 Max HP/level; unarmored AC = 10 + DEX + CHA.', description: 'The magic in your body manifests physical traits of your draconic gift.' }] }
+      { id: 'sub-aberrant', classId: 'srd-2024-sorcerer', name: 'Aberrant Sorcery', edition: '2024', source: 'PHB (2024)', description: 'Touched by Far Realm psionics with Telepathic Speech and Psionic Spells.', features: [{ name: 'Telepathic Speech', level: 3, snippet: 'Bonus Action: Form a telepathic link with a creature within 30 ft.', description: 'You can form a telepathic connection between your mind and the mind of another.' }] },
+      { id: 'sub-clockwork', classId: 'srd-2024-sorcerer', name: 'Clockwork Sorcery', edition: '2024', source: 'PHB (2024)', description: 'Channels the cosmic order of Mechanus to cancel Advantage/Disadvantage.', features: [{ name: 'Restore Balance', level: 3, snippet: 'Reaction: Cancel Advantage or Disadvantage on a d20 roll within 60 ft.', description: 'Your connection to the plane of absolute order allows you to equalize chaotic moments.' }] },
+      { id: 'sub-draconic', classId: 'srd-2024-sorcerer', name: 'Draconic Sorcery', edition: '2024', source: 'PHB (2024)', description: 'Innate magic inherited from dragons (+1 HP/lvl & 10 + DEX + CHA AC).', features: [{ name: 'Draconic Resilience', level: 3, snippet: '+1 Max HP/level; unarmored AC = 10 + DEX + CHA.', description: 'The magic in your body manifests physical traits of your draconic gift.' }] },
+      { id: 'sub-wild-magic', classId: 'srd-2024-sorcerer', name: 'Wild Magic Sorcery', edition: '2024', source: 'PHB (2024)', description: 'Harnesses unpredictable surges of raw chaos and Tides of Chaos.', features: [{ name: 'Tides of Chaos', level: 3, snippet: 'Gain Advantage on one D20 Test (recharges on Wild Magic Surge or LR).', description: 'You can manipulate the forces of chance and chaos to gain Advantage.' }] }
+    ]
+  },
+  {
+    id: 'srd-2024-artificer',
+    name: 'Artificer',
+    edition: '2024',
+    source: 'Eberron / TCoE',
+    hitDie: 8,
+    primaryAbilities: ['int'],
+    savingThrows: ['con', 'int'],
+    armorProficiencies: ['Light Armor', 'Medium Armor', 'Shields'],
+    weaponProficiencies: ['Simple Weapons'],
+    toolProficiencies: ["Thieves' Tools", "Tinker's Tools"],
+    skillCount: 2,
+    skillChoices: ['arcana', 'history', 'investigation', 'medicine', 'nature', 'perception', 'sleightOfHand'],
+    subclassLevel: 3,
+    subclassTitle: 'Artificer Specialist',
+    canCastSpells: true,
+    spellcastingAbility: 'int',
+    casterProgression: 'half',
+    description: 'Masters of invention who use ingenuity and magic to unlock extraordinary capabilities in objects.',
+    startingEquipmentOptions: [
+      { label: 'Option A: Scale Mail, Light Crossbow & Tools', items: ['Scale Mail', 'Light Crossbow', "Thieves' Tools", "Dungeoneer's Pack"] }
+    ],
+    startingGoldFormula: '150 GP',
+    features: [
+      { name: 'Magical Tinkering', level: 1, snippet: 'Imbue tiny mundane objects with light, sound, odor, or static illusions.', description: 'You learn how to invest a spark of magic into mundane objects.' },
+      { name: 'Spellcasting', level: 1, snippet: 'Prepare and cast Artificer spells using Intelligence.', description: 'You have studied the workings of magic and how to channel it through objects.' },
+      { name: 'Infuse Item', level: 2, snippet: 'Imbue mundane items with magical infusions (+1 Weapon, Bag of Holding, etc.).', description: 'You gain the ability to imbue mundane items with certain magical infusions.' }
+    ],
+    subclasses: [
+      { id: 'sub-alchemist', classId: 'srd-2024-artificer', name: 'Alchemist', edition: '2024', source: 'TCoE', description: 'Brews Experimental Elixirs for healing, speed, resilience, and flight.', features: [{ name: 'Experimental Elixir', level: 3, snippet: 'Create magical elixirs after each Long Rest or by spending a spell slot.', description: 'Whenever you finish a Long Rest, you can magically produce an experimental elixir.' }] },
+      { id: 'sub-armorer', classId: 'srd-2024-artificer', name: 'Armorer', edition: '2024', source: 'TCoE', description: 'Forges Arcane Armor in Guardian (Thunder Gauntlets) or Infiltrator (Lightning Launcher) models.', features: [{ name: 'Arcane Armor', level: 3, snippet: 'Heavy Armor with no STR requirement, INT-based armor weapons & Armor Model.', description: 'Your metallurgical pursuits have led to you making armor a conduit for your magic.' }] },
+      { id: 'sub-artillerist', classId: 'srd-2024-artificer', name: 'Artillerist', edition: '2024', source: 'TCoE', description: 'Deploys magical Eldritch Cannons (Flamethrower, Force Ballista, Protector).', features: [{ name: 'Eldritch Cannon', level: 3, snippet: 'Summon a Small or Tiny magical cannon activated via Bonus Action.', description: 'You have learned how to create a magical cannon.' }] },
+      { id: 'sub-battle-smith', classId: 'srd-2024-artificer', name: 'Battle Smith', edition: '2024', source: 'TCoE', description: 'Fights alongside a loyal Steel Defender and uses INT for magic weapon attacks.', features: [{ name: 'Battle Ready & Steel Defender', level: 3, snippet: 'Martial Weapons, use INT for magic weapon attacks, and command a Steel Defender.', description: 'Your combat training and your experiments with magic have paid off.' }] }
+    ]
+  },
+  {
+    id: 'srd-2014-blood-hunter',
+    name: 'Blood Hunter',
+    edition: '2014',
+    source: 'Critical Role (2014)',
+    hitDie: 10,
+    primaryAbilities: ['str', 'dex', 'int'],
+    savingThrows: ['dex', 'int'],
+    armorProficiencies: ['Light Armor', 'Medium Armor', 'Shields'],
+    weaponProficiencies: ['Simple Weapons', 'Martial Weapons'],
+    toolProficiencies: ["Alchemist's Supplies"],
+    skillCount: 3,
+    skillChoices: ['acrobatics', 'arcana', 'athletics', 'history', 'insight', 'investigation', 'religion', 'survival'],
+    subclassLevel: 3,
+    subclassTitle: 'Blood Hunter Order',
+    canCastSpells: false,
+    spellcastingAbility: null,
+    casterProgression: 'none',
+    description: 'Clever warriors driven by an unending determination to destroy evils old and new through forbidden hemocraft.',
+    startingEquipmentOptions: [
+      { label: 'Option A: Studded Leather & Martial Weapon', items: ['Studded Leather Armor', 'Longsword', 'Light Crossbow', "Explorer's Pack"] }
+    ],
+    startingGoldFormula: '125 GP',
+    features: [
+      { name: "Hunter's Bane", level: 1, snippet: 'Advantage on Survival checks to track & INT checks to recall lore on Fey, Fiends, and Undead.', description: 'You have survived the Hunter’s Bane, a dangerous, long-guarded ritual.' },
+      { name: 'Blood Maledict', level: 1, snippet: 'Invoke Blood Curses (1/SR, amplifies by taking Hemocraft die damage).', description: 'You gain the ability to channel—or sometimes sacrifice—a part of your vital essence to curse and manipulate creatures.' },
+      { name: 'Crimson Rite', level: 2, snippet: 'Bonus Action: Imbue weapon with extra Hemocraft die (1d4–1d10) elemental damage.', description: 'You learn to invoke a rite of hemocraft that infuses your weapon strikes with elemental energy.' }
+    ],
+    subclasses: [
+      { id: 'sub-ghostslayer', classId: 'srd-2014-blood-hunter', name: 'Order of the Ghostslayer', edition: '2014', source: 'Critical Role', description: 'Ancient order wielding Rite of the Dawn (Radiant) and Curse Specialist.', features: [{ name: 'Rite of the Dawn', level: 3, snippet: 'Radiant Crimson Rite that deals extra damage to Undead.', description: 'You learn the Rite of the Dawn as part of your Crimson Rite feature.' }] },
+      { id: 'sub-lycan', classId: 'srd-2014-blood-hunter', name: 'Order of the Lycan', edition: '2014', source: 'Critical Role', description: 'Harnesses controlled Hybrid Transformation for claws, AC bonus, and B/P/S resistance.', features: [{ name: 'Hybrid Transformation', level: 3, snippet: 'Bonus Action: Transform for +1 AC, unarmed Predatory Strikes & B/P/S resistance.', description: 'You begin to learn to control the lycanthropic curse that now lives in your blood.' }] },
+      { id: 'sub-mutant', classId: 'srd-2014-blood-hunter', name: 'Order of the Mutant', edition: '2014', source: 'Critical Role', description: 'Brews alchemical Mutagens to alter physical and mental abilities.', features: [{ name: 'Mutagencraft', level: 3, snippet: 'Concoct Mutagens on a Short/Long Rest for custom stat boosts.', description: 'You discover the forbidden art of mutagencraft.' }] },
+      { id: 'sub-profane-soul', classId: 'srd-2014-blood-hunter', name: 'Order of the Profane Soul', edition: '2014', source: 'Critical Role', description: 'Strikes a lesser Pact Magic bargain to weave Warlock spells into hemocraft.', features: [{ name: 'Pact Magic', level: 3, snippet: 'Cast Warlock spells using Hemocraft ability (INT or WIS).', description: 'You augment your combat prowess with the ability to cast spells.' }] }
     ]
   }
 ];

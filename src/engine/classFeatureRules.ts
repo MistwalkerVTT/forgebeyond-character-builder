@@ -213,7 +213,12 @@ export function mergeAutoResources(
   existing: ResourceTracker[],
   autoList: ResourceTracker[]
 ): ResourceTracker[] {
-  const result = [...existing];
+  const autoIds = new Set(autoList.map((a) => a.id));
+  const autoNames = new Set(autoList.map((a) => a.name.toLowerCase().trim()));
+  // Drop stale auto-generated class resources that no longer belong to any current class/subclass
+  const result = existing.filter(
+    (r) => !r.id.startsWith('auto-') || autoIds.has(r.id) || autoNames.has(r.name.toLowerCase().trim())
+  );
   for (const auto of autoList) {
     const idx = result.findIndex(
       (r) => r.id === auto.id || r.name.toLowerCase().trim() === auto.name.toLowerCase().trim()
@@ -221,6 +226,8 @@ export function mergeAutoResources(
     if (idx >= 0) {
       result[idx] = {
         ...result[idx],
+        id: auto.id,
+        source: auto.source,
         max: auto.max,
         resetOn: auto.resetOn,
         activationType: result[idx].activationType || auto.activationType,

@@ -120,15 +120,39 @@ export function getBuilderChoicesForClass(cls: ClassChoiceEntry): BuilderFeature
       options: DRACONIC_ANCESTRIES
     });
   }
-  if (name.includes('warlock') && lvl >= 2) {
-    const count = lvl >= 18 ? 8 : lvl >= 15 ? 7 : lvl >= 12 ? 6 : lvl >= 9 ? 5 : lvl >= 7 ? 4 : lvl >= 5 ? 3 : 2;
+  if (name.includes('cleric') && lvl >= 1 && cls.edition === '2024') {
     out.push({
-      id: 'eldritch-invocations',
-      label: `Eldritch Invocations (Choose ${count})`,
-      minLevel: 2,
-      maxSelections: count,
-      options: ELDRITCH_INVOCATIONS
+      id: 'divine-order',
+      label: 'Divine Order',
+      minLevel: 1,
+      maxSelections: 1,
+      options: ['Protector (Heavy Armor & Martial Weapons)', 'Thaumaturge (+1 Cantrip & +WIS to Arcana/Religion)']
     });
+  }
+  if (name.includes('druid') && lvl >= 1 && cls.edition === '2024') {
+    out.push({
+      id: 'primal-order',
+      label: 'Primal Order',
+      minLevel: 1,
+      maxSelections: 1,
+      options: ['Magician (+1 Cantrip & +WIS to Arcana/Nature)', 'Warden (Medium Armor & Martial Weapons)']
+    });
+  }
+  if (name.includes('warlock')) {
+    const is2024 = cls.edition === '2024';
+    const minInvLvl = is2024 ? 1 : 2;
+    if (lvl >= minInvLvl) {
+      const count = is2024
+        ? lvl >= 18 ? 10 : lvl >= 15 ? 9 : lvl >= 12 ? 8 : lvl >= 9 ? 7 : lvl >= 7 ? 6 : lvl >= 5 ? 5 : lvl >= 2 ? 3 : 1
+        : lvl >= 18 ? 8 : lvl >= 15 ? 7 : lvl >= 12 ? 6 : lvl >= 9 ? 5 : lvl >= 7 ? 4 : lvl >= 5 ? 3 : 2;
+      out.push({
+        id: 'eldritch-invocations',
+        label: `Eldritch Invocations (Choose ${count})`,
+        minLevel: minInvLvl,
+        maxSelections: count,
+        options: ELDRITCH_INVOCATIONS
+      });
+    }
   }
 
   return out;

@@ -1357,9 +1357,11 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                 <span className="text-[10px] font-bold tracking-wider text-slate-300">{label}</span>
               </div>
             ))}
-            {character.speciesDarkvision > 0 && (
-              <div className="text-center text-xs font-semibold text-slate-300 pt-1">
-                Darkvision {character.speciesDarkvision} ft.
+            {computed.defenses.senses.length > 0 && (
+              <div className="text-center text-xs font-semibold text-slate-300 pt-1 space-y-0.5">
+                {computed.defenses.senses.map((s) => (
+                  <div key={s}>{s}</div>
+                ))}
               </div>
             )}
             <div className="text-center text-[10px] font-bold uppercase tracking-widest text-slate-400 pt-1 flex items-center justify-center gap-1">

@@ -151,6 +151,9 @@ export function syncSubclassAlwaysPreparedSpells(
 ): CharacterSpell[] {
   const nextSpells = [...character.spells];
 
+  // Collect all currently unlocked subclass always-prepared spell names across active classes
+  const allUnlockedLower = new Set<string>();
+  const unlockedByClass: { cls: CharacterSheetData['classes'][number]; names: string[] }[] = [];
   for (const cls of character.classes) {
     const terrainChoice = cls.featureChoices?.['land-terrain'];
     const lookupName =
@@ -158,8 +161,18 @@ export function syncSubclassAlwaysPreparedSpells(
         ? `${cls.subclassName || ''} ${terrainChoice}`
         : cls.subclassName;
     const unlockedNames = getUnlockedSubclassSpells(lookupName, cls.level);
+    unlockedNames.forEach((n) => allUnlockedLower.add(n.toLowerCase()));
+    unlockedByClass.push({ cls, names: unlockedNames });
+  }
+
+  // Prune stale alwaysPrepared spells whose class/subclass was removed or changed
+  const prunedSpells = nextSpells.filter(
+    (sp) => !sp.alwaysPrepared || allUnlockedLower.has(sp.name.toLowerCase())
+  );
+
+  for (const { cls, names: unlockedNames } of unlockedByClass) {
     for (const spName of unlockedNames) {
-      const existing = nextSpells.find((x) => x.name.toLowerCase() === spName.toLowerCase());
+      const existing = prunedSpells.find((x) => x.name.toLowerCase() === spName.toLowerCase());
       if (existing) {
         if (!existing.alwaysPrepared) {
           existing.alwaysPrepared = true;
@@ -171,7 +184,7 @@ export function syncSubclassAlwaysPreparedSpells(
         catalog.spells.find((s) => s.name.toLowerCase() === spName.toLowerCase() && s.edition === cls.edition) ||
         catalog.spells.find((s) => s.name.toLowerCase() === spName.toLowerCase());
       if (catSp) {
-        nextSpells.push({
+        prunedSpells.push({
           id: uuidv4(),
           compendiumId: catSp.id,
           name: catSp.name,
@@ -199,5 +212,5 @@ export function syncSubclassAlwaysPreparedSpells(
     }
   }
 
-  return nextSpells;
+  return prunedSpells;
 }

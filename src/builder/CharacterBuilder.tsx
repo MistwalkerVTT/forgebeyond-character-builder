@@ -340,6 +340,41 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
     }
   };
 
+  const selectSpecies = (sp: CompendiumCatalog['species'][number]) => {
+    // Replace old species languages with new species languages (keep background/manual languages)
+    const oldSpeciesLangs = new Set((character.speciesLanguages || []).map((l) => l.toLowerCase()));
+    const bgLangs = new Set((character.backgroundLanguages || []).map((l) => l.toLowerCase()));
+    const keptLangs = (character.languages || []).filter(
+      (l) => !oldSpeciesLangs.has(l.toLowerCase()) || bgLangs.has(l.toLowerCase())
+    );
+    const nextLanguages = Array.from(new Set([...keptLangs, ...(sp.languages || [])]));
+    const updated: CharacterSheetData = {
+      ...character,
+      speciesId: sp.id,
+      speciesName: sp.name,
+      speciesEdition: sp.edition,
+      speciesSize: sp.size,
+      speciesSpeed: sp.speed,
+      speciesDarkvision: sp.darkvision,
+      speciesAbilityBonuses: sp.abilityBonuses || {},
+      speciesLanguages: sp.languages,
+      languages: nextLanguages,
+      speciesTraits: sp.traits.map((t, i) => ({
+        id: `sp-trait-${i}-${t.name}`,
+        name: t.name,
+        sourceType: 'species',
+        sourceName: sp.name,
+        snippet: t.snippet,
+        description: t.description
+      }))
+    };
+    const nextComp = computeCharacter(updated);
+    if (updated.hpCurrent > nextComp.maxHp.total || updated.hpCurrent === computed.maxHp.total) {
+      updated.hpCurrent = nextComp.maxHp.total;
+    }
+    onChange(updated);
+  };
+
   const applyStartingGold = () => {
     setStartingEqMode('gold');
     onChange({
@@ -1519,28 +1554,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                     return (
                       <button
                         key={sp.id}
-                        onClick={() =>
-                          onChange({
-                            ...character,
-                            speciesId: sp.id,
-                            speciesName: sp.name,
-                            speciesEdition: sp.edition,
-                            speciesSize: sp.size,
-                            speciesSpeed: sp.speed,
-                            speciesDarkvision: sp.darkvision,
-                            speciesAbilityBonuses: sp.abilityBonuses || {},
-                            speciesLanguages: sp.languages,
-                            languages: Array.from(new Set([...character.languages, ...sp.languages])),
-                            speciesTraits: sp.traits.map((t, i) => ({
-                              id: `sp-trait-${i}-${t.name}`,
-                              name: t.name,
-                              sourceType: 'species',
-                              sourceName: sp.name,
-                              snippet: t.snippet,
-                              description: t.description
-                            }))
-                          })
-                        }
+                        onClick={() => selectSpecies(sp)}
                         className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border transition text-left cursor-pointer ${
                           selected ? 'ring-2 ring-sky-500 border-sky-500' : 'hover:border-sky-500'
                         }`}
@@ -1597,28 +1611,7 @@ export const CharacterBuilder: React.FC<CharacterBuilderProps> = ({
                       return (
                         <button
                           key={sp.id}
-                          onClick={() =>
-                            onChange({
-                              ...character,
-                              speciesId: sp.id,
-                              speciesName: sp.name,
-                              speciesEdition: sp.edition,
-                              speciesSize: sp.size,
-                              speciesSpeed: sp.speed,
-                              speciesDarkvision: sp.darkvision,
-                              speciesAbilityBonuses: sp.abilityBonuses || {},
-                              speciesLanguages: sp.languages,
-                              languages: Array.from(new Set([...character.languages, ...sp.languages])),
-                              speciesTraits: sp.traits.map((t, i) => ({
-                                id: `sp-trait-${i}-${t.name}`,
-                                name: t.name,
-                                sourceType: 'species',
-                                sourceName: sp.name,
-                                snippet: t.snippet,
-                                description: t.description
-                              }))
-                            })
-                          }
+                          onClick={() => selectSpecies(sp)}
                           className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border transition text-left cursor-pointer ${
                             selected ? 'ring-2 ring-sky-500 border-sky-500' : 'hover:border-sky-500'
                           }`}
