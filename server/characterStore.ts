@@ -8,9 +8,10 @@ const CHARACTERS_FILE = path.join(DATA_DIR, 'characters.json');
 const FB_PROJECT = process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || 'gen-lang-client-0800395076';
 const FB_DATABASE =
   process.env.FIREBASE_DATABASE_ID || 'ai-studio-mistwalker20-0d1b066f-0f5c-4269-bdde-98898ca59b88';
-const FIRESTORE_BASE = FB_PROJECT
-  ? `https://firestore.googleapis.com/v1/projects/${FB_PROJECT}/databases/${FB_DATABASE}/documents/characters`
+const FIRESTORE_DOCS_ROOT = FB_PROJECT
+  ? `https://firestore.googleapis.com/v1/projects/${FB_PROJECT}/databases/${FB_DATABASE}/documents`
   : '';
+const FIRESTORE_BASE = FIRESTORE_DOCS_ROOT ? `${FIRESTORE_DOCS_ROOT}/characters` : '';
 
 const DOC_PREFIX = 'fb_';
 
@@ -58,18 +59,30 @@ async function hydrateFromCloud(force = false): Promise<Map<string, CharacterShe
     if (c?.id) map.set(c.id, c);
   }
 
-  // Merge all ForgeBeyond documents from Firestore (strictly isolated via _app === 'forgebeyond' & fb_ prefix)
-  if (FIRESTORE_BASE) {
+  // Query ONLY ForgeBeyond documents directly via Firestore runQuery (_app == 'forgebeyond')
+  // Fast single-request fetch that never gets truncated by MistWalker documents in the shared collection.
+  if (FIRESTORE_DOCS_ROOT) {
     try {
-      let pageToken = '';
-      for (let page = 0; page < 10; page++) {
-        const url = `${FIRESTORE_BASE}?pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-        const res = await fetch(url);
-        if (!res.ok) break;
-        const json: any = await res.json();
-        const docs: any[] = Array.isArray(json.documents) ? json.documents : [];
-        for (const doc of docs) {
-          const fields = doc.fields || {};
+      const res = await fetch(`${FIRESTORE_DOCS_ROOT}:runQuery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'characters' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: '_app' },
+                op: 'EQUAL',
+                value: { stringValue: 'forgebeyond' }
+              }
+            }
+          }
+        })
+      });
+      if (res.ok) {
+        const rows: any[] = await res.json();
+        for (const row of Array.isArray(rows) ? rows : []) {
+          const fields = row?.document?.fields || {};
           if (fields._app?.stringValue !== 'forgebeyond') continue;
           const raw = fields.payloadJson?.stringValue;
           if (!raw) continue;
@@ -86,10 +99,8 @@ async function hydrateFromCloud(force = false): Promise<Map<string, CharacterShe
             }
           } catch {}
         }
-        if (!json.nextPageToken) break;
-        pageToken = json.nextPageToken;
+        lastCloudSyncAt = Date.now();
       }
-      lastCloudSyncAt = Date.now();
     } catch (err) {
       console.warn('[CharacterStore] Cloud hydration fallback to local cache:', err);
     }
