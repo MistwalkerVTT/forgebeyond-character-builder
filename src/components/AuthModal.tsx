@@ -57,8 +57,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthentic
     } catch (err: any) {
       const code = err?.code || '';
       if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
         setError(
-          'Add forgebeyond-character-builder.onrender.com under Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In on this domain.'
+          `Add ${host} under Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In on this domain.`
         );
       } else if (code === 'auth/popup-closed-by-user') {
         setError('Google sign-in popup was closed.');
