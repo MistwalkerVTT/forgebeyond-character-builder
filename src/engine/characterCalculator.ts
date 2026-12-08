@@ -786,6 +786,17 @@ export function computeCharacter(char: CharacterSheetData): ComputedCharacter {
   if (warlockLevel > 0 && hasWarlockInvocation(char, 'devil')) {
     senseSet.add("Devil's Sight 120 ft.");
   }
+  // 2014 Circle of the Land (Level 10): Nature's Ward -> Immunity to Poison & Disease
+  const hasNaturesWard = char.classes.some(
+    (c) =>
+      c.className.toLowerCase().includes('druid') &&
+      (c.subclassName || '').toLowerCase().includes('land') &&
+      c.level >= 10
+  );
+  if (hasNaturesWard) {
+    immSet.add('Poison');
+    immSet.add('Disease');
+  }
   for (const m of activeMods) {
     if (m.target === 'resistance' && m.label) resSet.add(m.label);
     else if (m.target === 'immunity' && m.label) immSet.add(m.label);

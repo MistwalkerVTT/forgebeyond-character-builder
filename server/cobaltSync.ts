@@ -907,9 +907,13 @@ function enrichCatalogWithSrdSubclasses(catalog: CompendiumCatalog): CompendiumC
     const srd = srdByLower.get(lowName);
     let nextCls = cls;
 
-    // 2014 Legacy Cleric, Sorcerer, and Warlock choose their subclass at Level 1
-    if (cls.edition !== '2024' && (lowName === 'cleric' || lowName === 'sorcerer' || lowName === 'warlock')) {
-      nextCls = { ...nextCls, subclassLevel: 1 };
+    // 2014 Legacy subclass unlock levels: Level 1 (Cleric, Sorcerer, Warlock), Level 2 (Druid, Wizard)
+    if (cls.edition !== '2024') {
+      if (lowName === 'cleric' || lowName === 'sorcerer' || lowName === 'warlock') {
+        nextCls = { ...nextCls, subclassLevel: 1 };
+      } else if (lowName === 'druid' || lowName === 'wizard') {
+        nextCls = { ...nextCls, subclassLevel: 2 };
+      }
     }
 
     if (!srd) return nextCls;
