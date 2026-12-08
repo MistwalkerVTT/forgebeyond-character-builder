@@ -444,6 +444,11 @@ const KNOWN_SPELLS_TABLE: Record<string, number[]> = {
   warlock: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15]
 };
 
+// Official 2024 PHB Prepared Spells table for Druid / Cleric / Wizard (index 1..20)
+const PREPARED_2024_FULL_CASTER: number[] = [
+  0, 4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 15, 16, 17, 17, 18, 18, 19, 20, 21, 22
+];
+
 export function getClassSpellLimits(
   char: CharacterSheetData,
   computed: ComputedCharacter
@@ -490,9 +495,15 @@ export function getClassSpellLimits(
     }
 
     if (key.includes('druid') || key.includes('cleric') || key.includes('wizard')) {
-      const cap = Math.max(1, lvl + mod);
-      maxPrepared += cap;
-      formulaParts.push(`${cls.className} ${lvl} + ${abKey.toUpperCase()} (${mod >= 0 ? `+${mod}` : mod}) = ${cap}`);
+      if (cls.edition === '2024') {
+        const cap = PREPARED_2024_FULL_CASTER[lvl] || Math.max(1, lvl + mod);
+        maxPrepared += cap;
+        formulaParts.push(`${cls.className} (2024) Lvl ${lvl}: ${cap}`);
+      } else {
+        const cap = Math.max(1, lvl + mod);
+        maxPrepared += cap;
+        formulaParts.push(`${cls.className} ${lvl} + ${abKey.toUpperCase()} (${mod >= 0 ? `+${mod}` : mod}) = ${cap}`);
+      }
     } else if (key.includes('paladin') || key.includes('artificer')) {
       const cap = Math.max(1, Math.floor(lvl / 2) + mod);
       maxPrepared += cap;
