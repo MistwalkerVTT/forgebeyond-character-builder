@@ -479,6 +479,15 @@ export function getClassSpellLimits(
     ) {
       maxCantrips += 1;
     }
+    // 2014 Circle of the Land (Level 2): Bonus Cantrip (+1 extra Druid cantrip)
+    if (
+      key.includes('druid') &&
+      cls.edition !== '2024' &&
+      lvl >= 2 &&
+      (cls.subclassName || '').toLowerCase().includes('land')
+    ) {
+      maxCantrips += 1;
+    }
 
     if (key.includes('druid') || key.includes('cleric') || key.includes('wizard')) {
       const cap = Math.max(1, lvl + mod);
